@@ -178,11 +178,12 @@ assert.match(
   /const topbar = createElement\("div", "astral-am-topbar"\);\s*topbar\.append\(tabs, header\);\s*windowElement\.append\(topbar, main\);/,
   "The header contents must sit on the tab row, to the right of the tabs",
 );
-assert.doesNotMatch(
+assert.match(
   source,
-  /"astral-am-header-button is-primary",\s*"Refresh"|refreshComfyRegistries/,
-  "The manager header refresh button and its logic must be removed",
+  /this\.refreshButton = createElement\(\s*"button",\s*"astral-am-header-button",\s*"Refresh",?\s*\)/,
+  "The neutral Refresh button must sit next to the shortcut button",
 );
+assert.match(source, /async refreshComfyRegistries\(\) \{/);
 assert.match(
   source,
   /this\.chatPaneHost\.append\(\s*this\.promptBrowser\.chatPane,\s*this\.promptBrowser\.apiConfigPane,\s*\)/,
@@ -419,7 +420,7 @@ assert.doesNotMatch(source, /missingModeButton/);
 assert.doesNotMatch(source, /modeTabs\.append\([\s\S]*?fileModeButton/);
 assert.doesNotMatch(source, /buildFilePane|loadFiles\(true\)|models\/tree\?/);
 assert.match(source, /"Quick Open User Folders"/);
-assert.doesNotMatch(source, /"Comfy\.RefreshNodeDefinitions"/);
+assert.match(source, /"Comfy\.RefreshNodeDefinitions"/);
 assert.doesNotMatch(css, /data-path-label/);
 assert.doesNotMatch(css, /astral-am-directory-prompt/);
 assert.match(css, /\.astral-am-header-button\s*\{[\s\S]*?min-height:\s*38px;[\s\S]*?font:\s*700 13px/);
@@ -1588,7 +1589,7 @@ assert.doesNotMatch(
 );
 assert.match(
   source,
-  /headerActions\.append\(this\.shortcutButton\);/,
+  /headerActions\.append\(this\.shortcutButton, this\.refreshButton\);/,
 );
 assert.match(
   source,

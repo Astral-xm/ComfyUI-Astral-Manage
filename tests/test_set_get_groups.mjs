@@ -681,6 +681,16 @@ assert.equal(
   false,
   "The SetGroup top arc hit area must stop after 3px",
 );
+assert.equal(
+  setNode.isPointInside(SET_GROUP_MIN_WIDTH * 0.75, setBraceMidY),
+  false,
+  "The transparent SetGroup body must not be a node drag handle",
+);
+assert.equal(
+  setNode.isPointInside(14, 24),
+  true,
+  "The SetGroup input dot must stay interactive",
+);
 const setCursorCanvas = {
   canvas: { style: { cursor: "default" } },
   state: { shouldSetCursor: true },
@@ -1023,19 +1033,35 @@ assert.equal(
 );
 const emptyGetRight = getNode.pos[0] + getNode.size[0];
 assert.equal(
-  getNode.isPointInside(emptyGetRight, getNode.pos[1]),
+  getNode.isPointInside(emptyGetRight, getBraceMidY),
   true,
-  "The GetGroup brace's right edge must be part of the node hit area",
+  "The GetGroup brace line must be part of the node hit area",
 );
 assert.equal(
-  getNode.isPointInside(emptyGetRight + 3, getNode.pos[1]),
+  getNode.isPointInside(emptyGetRight + 3, getBraceMidY),
   true,
-  "The GetGroup brace must include its anti-aliased outer edge",
+  "The GetGroup brace must include 3px of its outer edge",
 );
 assert.equal(
-  getNode.isPointInside(emptyGetRight + 4, getNode.pos[1]),
+  getNode.isPointInside(emptyGetRight + 4, getBraceMidY),
   false,
   "The GetGroup brace hit slop must not extend into the blank canvas",
+);
+assert.equal(
+  getNode.isPointInside(
+    getNode.pos[0] + getNode.size[0] * 0.5,
+    getNode.pos[1] + getNode.size[1] * 0.5,
+  ),
+  false,
+  "The transparent GetGroup body must not be a node drag handle",
+);
+assert.equal(
+  getNode.isPointInside(
+    getNode.pos[0] + emptyGetSide.edgeX - 19,
+    getNode.pos[1] + 24,
+  ),
+  true,
+  "The empty GetGroup slot must stay draggable so a new port can be bound",
 );
 assert.equal(
   getNode.isPointInside(
@@ -1071,6 +1097,21 @@ assert.equal(getNode.outputs[2]._astralGetPlaceholder, true);
 assert.equal(getNode.title, "GetGroup_ImAgEs +1");
 assert.equal(getNode.size[0], GET_GROUP_MIN_WIDTH);
 assert.equal(getNode.size[1], 88);
+assert.equal(
+  getNode.isPointInside(getNode.pos[0] + 141, getNode.pos[1] + 24),
+  true,
+  "The GetGroup output dot must stay linkable",
+);
+assert.equal(
+  getNode.isPointInside(getNode.pos[0] + 100, getNode.pos[1] + 24),
+  true,
+  "The GetGroup port label must stay interactive",
+);
+assert.equal(
+  getNode.isPointInside(getNode.pos[0] + 40, getNode.pos[1] + 24),
+  false,
+  "The transparent GetGroup body must not be a node drag handle",
+);
 assert.equal(
   getSetGetSideGeometry(getNode).bottom,
   getNode.size[1],
@@ -1591,27 +1632,29 @@ const placeholderJumpMenu = dynamicGet.getSlotMenuOptions({
   output: dynamicGet.outputs[1],
 });
 assert.deepEqual(
-  placeholderJumpMenu.slice(0, 1).map((entry) => entry.content),
+  placeholderJumpMenu.map((entry) => entry?.title || entry?.content),
   ["Go to Matching SetGroup"],
 );
 assert.equal(placeholderJumpMenu[0].disabled, true);
 assert.equal(
   placeholderJumpMenu.some(
-    (entry) => entry.content.includes("model_input"),
-  ),
-  true,
-);
-assert.equal(
-  placeholderJumpMenu.some(
-    (entry) => entry.content.includes("clip_input"),
-  ),
-  true,
-);
-assert.equal(
-  placeholderJumpMenu.some(
-    (entry) => entry.content === "Select SetGroup Port",
+    (entry) => entry?.content?.includes("model_input"),
   ),
   false,
+  "GetGroup's slot menu must not list SetGroup ports",
+);
+assert.equal(
+  placeholderJumpMenu.some(
+    (entry) => entry?.content?.includes("clip_input"),
+  ),
+  false,
+);
+assert.equal(
+  placeholderJumpMenu.some(
+    (entry) => entry?.title === "Disconnect Links",
+  ),
+  false,
+  "The empty GetGroup slot must not offer port actions",
 );
 const placeholderPortChoices = dynamicGet.getPortChoiceOptions(1);
 const clipMenuEntry = placeholderPortChoices.find(
@@ -2053,11 +2096,11 @@ assert.equal(
 );
 assert.deepEqual(
   interactionSet.getPortNameHit([70, 14]),
-  { slot: 0, direction: -1 },
+  { slot: 0 },
 );
 assert.deepEqual(
   interactionSet.getPortNameHit([70, 34]),
-  { slot: 0, direction: 1 },
+  { slot: 0 },
 );
 assert.equal(
   interactionSet.onMouseDown({ button: 0, shiftKey: true }, [70, 14], app.canvas),
@@ -2082,23 +2125,23 @@ assert.notEqual(
   nativePointerDragStart,
   "Port-name dragging must replace native node dragging",
 );
+assert.equal(
+  interactionPointer.onClick,
+  nativePointerClick,
+  "A single click on a port name must keep native node selection",
+);
 interactionPointer.onClick({ kind: "click" });
-assert.equal(interactionSet._astralPendingPortClick?.direction, -1);
 assert.equal(nativePointerClicks.length, 1);
-const interactionMoveCalls = [];
-interactionSet.movePort = (slot, direction) => {
-  interactionMoveCalls.push([slot, direction]);
-  return true;
-};
-assert.equal(interactionSet.applyPendingPortClick(), true);
-assert.deepEqual(interactionMoveCalls, [[0, -1]]);
 
 resetPointer();
 interactionSet.onMouseDown({ button: 0 }, [70, 34], app.canvas);
+assert.equal(
+  interactionPointer.onClick,
+  nativePointerClick,
+  "Clicking the lower half of a port name must not move the port",
+);
 interactionPointer.onClick({ kind: "click" });
-assert.equal(interactionSet._astralPendingPortClick?.direction, 1);
-assert.equal(interactionSet.applyPendingPortClick(), true);
-assert.deepEqual(interactionMoveCalls, [[0, -1], [0, 1]]);
+assert.equal(nativePointerClicks.length, 2);
 
 let renamedByDoubleClick = null;
 let renameEventByDoubleClick = null;
@@ -2109,14 +2152,12 @@ interactionSet.renamePort = async (slot, event) => {
 resetPointer();
 interactionSet.onMouseDown({ button: 0 }, [70, 14], app.canvas);
 interactionPointer.onClick({ kind: "click" });
-assert.ok(interactionSet._astralPendingPortClick);
 interactionPointer.onDoubleClick({
   kind: "double",
   clientX: 280,
   clientY: 160,
 });
 await Promise.resolve();
-assert.equal(interactionSet._astralPendingPortClick, null);
 assert.equal(renamedByDoubleClick, 0);
 assert.equal(renameEventByDoubleClick?.clientX, 280);
 assert.equal(nativePointerDoubleClicks.length, 1);
@@ -2245,11 +2286,11 @@ assert.equal(
 );
 assert.deepEqual(
   getReorderNode.getPortNameHit([120, 14]),
-  { slot: 0, direction: -1 },
+  { slot: 0 },
 );
 assert.deepEqual(
   getReorderNode.getPortNameHit([120, 34]),
-  { slot: 0, direction: 1 },
+  { slot: 0 },
 );
 assert.equal(
   getReorderNode.getSlotInPosition(120, 14)?.output,
@@ -2282,7 +2323,6 @@ await Promise.resolve();
 getClickPointer.onClick({ kind: "click" });
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.equal(getClickPointer.clickCount, 1);
-assert.ok(getReorderNode._astralPendingPortClick == null);
 assert.deepEqual(
   getClickMoveCalls,
   [],
@@ -2303,7 +2343,6 @@ getClickPointer.onDoubleClick({
   clientX: 280,
   clientY: 160,
 });
-assert.ok(getReorderNode._astralPendingPortClick == null);
 assert.equal(getDoubleClickSlot, 0);
 assert.equal(getDoubleClickEvent?.clientX, 280);
 getReorderNode.movePort = getGroupMovePort;
@@ -2446,21 +2485,45 @@ const jumpPortMenu = jumpGet.getSlotMenuOptions({
   output: jumpGet.outputs[1],
   slot: 1,
 });
+const jumpMenuEntries = jumpPortMenu.filter(Boolean);
 assert.deepEqual(
-  jumpPortMenu.slice(0, 1).map((option) => option.content),
-  ["Go to Matching SetGroup"],
+  jumpMenuEntries.map(
+    (option) => option.title || option.content,
+  ),
+  [
+    "Disconnect Links",
+    "Remove Slot",
+    "Go to Matching SetGroup",
+  ],
 );
-assert.equal(jumpPortMenu[0].disabled, false);
+const jumpDisconnect = jumpMenuEntries.find(
+  (option) => option.title === "Disconnect Links",
+);
 assert.equal(
-  jumpPortMenu.some((option) => option.content.includes("jump_a")),
+  jumpDisconnect.disabled,
   true,
+  "Disconnect is disabled until the GetGroup output has links",
+);
+const jumpRemove = jumpMenuEntries.find(
+  (option) => option.title === "Remove Slot",
+);
+assert.ok(jumpRemove);
+const jumpGoTo = jumpMenuEntries.find(
+  (option) => option.content === "Go to Matching SetGroup",
+);
+assert.equal(jumpGoTo.disabled, false);
+assert.equal(
+  jumpMenuEntries.some((option) => option.content === "Rename Port"),
+  false,
+  "GetGroup's slot menu must not rename the shared SetGroup port",
 );
 assert.equal(
-  jumpPortMenu.some((option) => option.content.includes("jump_b")),
-  true,
+  jumpMenuEntries.some((option) => option.content?.includes("jump_")),
+  false,
+  "GetGroup's slot menu must not list SetGroup ports",
 );
 assert.equal(
-  jumpPortMenu.some((option) => option.content === "Select SetGroup Port"),
+  jumpMenuEntries.some((option) => option.content === "Select SetGroup Port"),
   false,
 );
 
@@ -2470,9 +2533,30 @@ app.canvas.centerOnNode = (node) => jumpCenterCalls.push(node);
 app.canvas.selectNode = (node, addToSelection) => {
   jumpSelectCalls.push([node, addToSelection]);
 };
-jumpPortMenu[0].callback();
+jumpGoTo.callback();
 assert.deepEqual(jumpCenterCalls, [jumpSetB]);
 assert.deepEqual(jumpSelectCalls, [[jumpSetB, false]]);
+
+const jumpTarget = jumpGraph.add(new MockNode("Jump Target"));
+jumpTarget.addInput("image", "IMAGE");
+jumpGet.connect(1, jumpTarget, 0);
+assert.ok(jumpTarget.inputs[0].link != null);
+const linkedJumpMenu = jumpGet.getSlotMenuOptions({
+  output: jumpGet.outputs[1],
+  slot: 1,
+});
+assert.equal(
+  linkedJumpMenu.find((option) => option?.title === "Disconnect Links")?.disabled,
+  false,
+  "Disconnect is enabled once the GetGroup output has links",
+);
+linkedJumpMenu.find(
+  (option) => option?.title === "Disconnect Links",
+).callback();
+assert.equal(jumpTarget.inputs[0].link, null);
+
+jumpRemove.callback();
+assert.deepEqual(Array.from(jumpGet.getRequestedNames()), ["jump_a"]);
 
 const longRenameGraph = useGraph(new MockGraph());
 const longRenameSet = longRenameGraph.add(new AstralSetGroupNode());
@@ -2532,7 +2616,7 @@ const bottomPointerEvent = {
 };
 assert.deepEqual(
   longRenameSet.getPortNameHit([70, 14], bottomPointerEvent),
-  { slot: 9, direction: 1 },
+  { slot: 9 },
   "The canvas event position must keep a lower SetGroup label from resolving to image1",
 );
 
@@ -2573,9 +2657,7 @@ app.canvas.pointer = interactionPointer;
 resetPointer();
 interactionSet.onMouseDown({ button: 0 }, [70, 14], app.canvas);
 interactionPointer.onClick({ kind: "click" });
-assert.ok(interactionSet._astralPendingPortClick);
 interactionSet.onRemoved();
-assert.equal(interactionSet._astralPendingPortClick, null);
 assert.equal(
   interactionSet.getWidgetOnPos(0, 0, true),
   undefined,

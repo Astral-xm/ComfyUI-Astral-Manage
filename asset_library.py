@@ -781,6 +781,23 @@ def _activate_windows_window(hwnd: int) -> bool:
   if user32.SetForegroundWindow(target):
     return True
 
+  # Windows' foreground lock normally rejects SetForegroundWindow calls made
+  # by a background process (the ComfyUI server). A synthetic Alt tap makes
+  # the system treat the call as user input, so the retry below can raise the
+  # Explorer window instead of leaving it behind the browser.
+  try:
+    user32.keybd_event.argtypes = (
+      wintypes.BYTE,
+      wintypes.BYTE,
+      wintypes.DWORD,
+      ctypes.c_size_t,
+    )
+    user32.keybd_event.restype = None
+    user32.keybd_event(0x12, 0, 0, 0)
+    user32.keybd_event(0x12, 0, 0x0002, 0)
+  except (AttributeError, OSError):
+    pass
+
   foreground = user32.GetForegroundWindow()
   current_thread = kernel32.GetCurrentThreadId()
   target_thread = user32.GetWindowThreadProcessId(target, None)
@@ -820,7 +837,7 @@ def _activate_windows_window(hwnd: int) -> bool:
   return user32.GetForegroundWindow() == target
 
 
-def _focus_windows_explorer(directory: str, timeout: float = 1.5) -> bool:
+def _focus_windows_explorer_with_shell(directory: str, deadline: float) -> bool:
   try:
     import pythoncom
     import win32com.client
@@ -832,7 +849,6 @@ def _focus_windows_explorer(directory: str, timeout: float = 1.5) -> bool:
     pythoncom.CoInitialize()
     initialized = True
     shell = win32com.client.Dispatch("Shell.Application")
-    deadline = time.monotonic() + max(0.0, timeout)
     while True:
       try:
         windows = shell.Windows()
@@ -862,6 +878,108 @@ def _focus_windows_explorer(directory: str, timeout: float = 1.5) -> bool:
         pythoncom.CoUninitialize()
       except Exception:
         pass
+
+
+def _windows_window_text(hwnd: int) -> str:
+  try:
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+  except (ImportError, OSError):
+    return ""
+  user32.GetWindowTextW.argtypes = (
+    wintypes.HWND,
+    wintypes.LPWSTR,
+    ctypes.c_int,
+  )
+  user32.GetWindowTextW.restype = ctypes.c_int
+  buffer = ctypes.create_unicode_buffer(512)
+  user32.GetWindowTextW(wintypes.HWND(hwnd), buffer, len(buffer))
+  return buffer.value
+
+
+def _windows_explorer_window_handles() -> set[int]:
+  """Visible Explorer folder windows. Uses only ctypes, so it also works on
+  machines where pywin32 was never installed."""
+  try:
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+  except (ImportError, OSError):
+    return set()
+
+  user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+  user32.IsWindowVisible.restype = wintypes.BOOL
+  user32.GetClassNameW.argtypes = (
+    wintypes.HWND,
+    wintypes.LPWSTR,
+    ctypes.c_int,
+  )
+  user32.GetClassNameW.restype = ctypes.c_int
+
+  handles: set[int] = set()
+
+  @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+  def collect(hwnd, _lparam):
+    try:
+      if not user32.IsWindowVisible(hwnd):
+        return True
+      buffer = ctypes.create_unicode_buffer(64)
+      user32.GetClassNameW(hwnd, buffer, len(buffer))
+      if buffer.value in ("CabinetWClass", "ExploreWClass"):
+        handles.add(int(hwnd))
+    except Exception:
+      pass
+    return True
+
+  try:
+    user32.EnumWindows(collect, 0)
+  except OSError:
+    return set()
+  return handles
+
+
+def _focus_windows_explorer_without_shell(
+  directory: str,
+  deadline: float,
+  before: set[int] | None = None,
+) -> bool:
+  """Fallback for machines without pywin32: prefer a window created after the
+  folder was opened, then fall back to a title that contains the folder name
+  (Explorer keeps the folder name in its window title)."""
+  previous = set(before or ())
+  target_name = os.path.basename(
+    os.path.normpath(os.path.abspath(directory)).rstrip("\\/"),
+  ).casefold()
+  while True:
+    candidates: list[tuple[bool, bool, int]] = []
+    for hwnd in _windows_explorer_window_handles():
+      title = _windows_window_text(hwnd).casefold()
+      title_hit = bool(target_name) and target_name in title
+      is_new = hwnd not in previous
+      if title_hit or is_new:
+        candidates.append((is_new, title_hit, hwnd))
+    for _, _, hwnd in sorted(candidates, reverse=True):
+      if _activate_windows_window(hwnd):
+        return True
+    if time.monotonic() >= deadline:
+      return False
+    time.sleep(0.05)
+
+
+def _focus_windows_explorer(
+  directory: str,
+  timeout: float = 2.0,
+  before: set[int] | None = None,
+) -> bool:
+  budget = max(0.0, timeout)
+  deadline = time.monotonic() + budget
+  # Leave part of the budget for the dependency-free fallback in case the
+  # Shell COM lookup is unavailable or misses the window.
+  shell_deadline = time.monotonic() + budget * 0.6
+  if _focus_windows_explorer_with_shell(directory, shell_deadline):
+    return True
+  return _focus_windows_explorer_without_shell(directory, deadline, before)
 
 
 def _activate_macos_finder(timeout: float = 2.0) -> bool:
@@ -1103,17 +1221,18 @@ def _open_linux_directory(target: str) -> None:
 def open_asset_target(target: str, kind: str) -> str:
   absolute_target = os.path.abspath(target)
   if sys.platform == "win32":
+    previous_windows = _windows_explorer_window_handles()
     if kind == "file":
       subprocess.Popen(
         ["explorer.exe", f"/select,{absolute_target}"],
         close_fds=True,
       )
       directory = os.path.dirname(absolute_target)
-      _focus_windows_explorer(directory)
+      _focus_windows_explorer(directory, before=previous_windows)
     else:
       os.startfile(absolute_target)
       directory = absolute_target
-      _focus_windows_explorer(directory)
+      _focus_windows_explorer(directory, before=previous_windows)
     return "selected" if kind == "file" else "opened"
   if sys.platform == "darwin":
     opener = shutil.which("open")

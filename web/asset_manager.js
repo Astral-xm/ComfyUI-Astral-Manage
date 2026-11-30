@@ -10,6 +10,7 @@ import {
 import {
   getLanguage,
   onLanguageChange,
+  refreshLanguageFromLocale,
   registerLocalizationRoot,
   toggleLanguage,
   translateUiText,
@@ -26,7 +27,7 @@ import {
 } from "./astral_shortcuts.js";
 
 const STYLE_URL =
-  "/extensions/ComfyUI-Astral-Manage/asset_manager.css?v=20261116-api-runtime-hints";
+  "/extensions/ComfyUI-Astral-Manage/asset_manager.css?v=20261130-head-spacing";
 const PROMPT_PAGE_SIZE = 60;
 const ASSET_PAGE_SIZE = 60;
 const LORA_PAGE_SIZE = 40;
@@ -2963,7 +2964,10 @@ class PromptBrowser {
       "div",
       "astral-am-prompt-tool astral-am-api-config-pane",
     );
-    const heading = createElement("div", "astral-am-api-config-heading");
+    const heading = createElement(
+      "div",
+      "astral-am-api-config-heading is-primary",
+    );
     const backToChat = createElement(
       "button",
       "astral-am-button is-small astral-am-config-back",
@@ -2990,6 +2994,9 @@ class PromptBrowser {
       this.localLlmConfigPane,
     );
     pane.append(heading, this.apiConfigScroll);
+    // The pane itself is the single scroll container so the header, cards and
+    // scrollbar share one content box.
+    this.apiConfigScroll = pane;
     return pane;
   }
 
@@ -3798,7 +3805,7 @@ class PromptBrowser {
           ? target.getBoundingClientRect().top -
             this.apiConfigScroll.getBoundingClientRect().top +
             this.apiConfigScroll.scrollTop -
-            8
+            20
           : 0;
       this.apiConfigScroll.scrollTo({
         top: Math.max(0, top),
@@ -11983,7 +11990,19 @@ class AssetManager {
       "click",
       () => void this.openShortcutEditor(),
     );
-    headerActions.append(this.shortcutButton);
+    this.refreshButton = createElement(
+      "button",
+      "astral-am-header-button",
+      "Refresh",
+    );
+    this.refreshButton.type = "button";
+    this.refreshButton.title =
+      "Refresh ComfyUI node definitions, models, and workflows.";
+    this.refreshButton.addEventListener(
+      "click",
+      () => void this.refreshComfyRegistries(),
+    );
+    headerActions.append(this.shortcutButton, this.refreshButton);
     const close = createElement("button", "astral-am-icon-button", "×");
     close.type = "button";
     close.title = "Close";
@@ -12321,6 +12340,55 @@ class AssetManager {
     }
   }
 
+  async refreshComfyRegistries() {
+    if (this.refreshButton.disabled) return;
+    this.refreshButton.disabled = true;
+    this.refreshButton.textContent = "Refreshing";
+    try {
+      const command = app.extensionManager?.command;
+      if (typeof command?.execute === "function") {
+        await command.execute("Comfy.RefreshNodeDefinitions");
+      } else if (typeof app.refreshComboInNodes === "function") {
+        await app.refreshComboInNodes();
+      } else {
+        throw new Error(
+          "The current ComfyUI frontend does not expose a refresh API.",
+        );
+      }
+
+      this.modelBrowser.categoriesPromise = null;
+      this.modelBrowser.lorasLoaded = false;
+      this.loraBrowser.selected.clear();
+      this.loraBrowser.selectionPool.clear();
+      this.loraBrowser.selectionScopeComplete = false;
+      this.loraBrowser.loadingSources.clear();
+      this.assetsLoaded = false;
+      this.modelsLoaded = false;
+
+      if (this.activeTab === "models") {
+        await this.modelBrowser.load(true, true);
+      } else if (this.activeTab === "assets") {
+        await this.assetBrowser.reloadPreservingLoadedCount(
+          this.assetBrowser.items.length,
+          true,
+        );
+      } else if (
+        this.activeTab === "workspace" &&
+        this.workspaceBrowser.root
+      ) {
+        await this.workspaceBrowser.load(true);
+      }
+    } catch (error) {
+      await showAstralAlert({
+        title: "Failed to Refresh ComfyUI Data",
+        message: String(error.message || error),
+        tone: "warning",
+      });
+    } finally {
+      this.refreshButton.disabled = false;
+      this.refreshButton.textContent = "Refresh";
+    }
+  }
 }
 
 function openAssetManager(tab = "prompts") {
@@ -12341,6 +12409,8 @@ function openAstralApiConfig(section = "api") {
 
 function toggleAssetManager() {
   ensureStyles();
+  refreshLanguageFromLocale();
+  syncAssetManagerSidebarTitle();
   manager ||= new AssetManager();
   manager.toggle();
 }
@@ -12561,8 +12631,22 @@ function placeSidebarTabAfter(manager, tabId, anchorId) {
   tabs.splice(anchorIndex + (currentIndex < anchorIndex ? 0 : 1), 0, tab);
 }
 
+function syncAssetManagerSidebarTitle() {
+  const title = translateUiText("Asset Manager", getLanguage());
+  const tabs = sidebarTabList(app.extensionManager);
+  const tab = tabs?.find?.(
+    (item) => item?.id === ASSET_MANAGER_SIDEBAR_ID,
+  );
+  if (tab) {
+    tab.title = title;
+    tab.tooltip = title;
+  }
+  return title;
+}
+
 function registerAssetManagerSidebar() {
   ensureStyles();
+  refreshLanguageFromLocale();
   const title = translateUiText("Asset Manager", getLanguage());
   const tab = {
     id: ASSET_MANAGER_SIDEBAR_ID,
@@ -12592,6 +12676,22 @@ function registerAssetManagerSidebar() {
   if (registered) {
     placeSidebarTabAfter(sidebar, ASSET_MANAGER_SIDEBAR_ID, "assets");
     installAssetManagerSidebarHover();
+    // Keep the sidebar label in the panel's own language even when no
+    // translation extension is installed.
+    onLanguageChange(() => {
+      syncAssetManagerSidebarTitle();
+    });
+    const syncLocaleLanguage = () => {
+      refreshLanguageFromLocale();
+      syncAssetManagerSidebarTitle();
+    };
+    app.ui?.settings?.addEventListener?.(
+      "Comfy.Locale.change",
+      syncLocaleLanguage,
+    );
+    // The settings store can finish loading after extensions are set up.
+    window.setTimeout(syncLocaleLanguage, 0);
+    window.setTimeout(syncLocaleLanguage, 750);
   }
   return registered;
 }

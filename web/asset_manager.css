@@ -1245,6 +1245,13 @@ button.astral-am-workspace-item:hover {
   overflow: hidden;
 }
 
+/* The LoRA browser is embedded inside the Models pane, which already supplies
+ * the page padding. Without this the nested pane adds a second 20px inset and
+ * its toolbar no longer lines up with the LoRA Management tabs. */
+.astral-am-models-pane .astral-am-loras-pane {
+  padding: 0;
+}
+
 .astral-am-model-tool {
   display: flex;
   flex: 1 1 auto;
@@ -2314,17 +2321,21 @@ button.astral-am-workspace-item:hover {
 }
 
 .astral-am-api-config-pane {
-  overflow: hidden;
+  gap: 12px;
+  padding: 12px 20px 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .astral-am-api-config-stack {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   min-height: 0;
-  padding-right: 2px;
-  overflow: auto;
+  padding-right: 0;
+  padding-bottom: 20px;
+  overflow: visible;
 }
 
 .astral-am-api-config-stack > .astral-am-api-config-panel {
@@ -2337,8 +2348,8 @@ button.astral-am-workspace-item:hover {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: 9px;
-  padding-top: 13px;
+  gap: 12px;
+  padding-top: 12px;
   border-top: 1px solid rgba(105, 169, 218, 0.22);
   overflow: visible;
 }
@@ -2354,7 +2365,7 @@ button.astral-am-workspace-item:hover {
   display: grid;
   flex: 0 0 auto;
   gap: 8px;
-  padding: 11px;
+  padding: 12px;
   border: 1px solid rgba(103, 157, 199, 0.2);
   border-radius: 9px;
   background:
@@ -2371,6 +2382,7 @@ button.astral-am-workspace-item:hover {
 
 .astral-am-local-llm-model-toolbar > .astral-am-button {
   flex: 0 0 auto;
+  min-height: 36px;
   white-space: nowrap;
 }
 
@@ -2388,8 +2400,8 @@ button.astral-am-workspace-item:hover {
   display: grid;
   flex: 0 0 auto;
   grid-template-columns: repeat(3, minmax(150px, 1fr));
-  gap: 10px;
-  padding: 11px;
+  gap: 12px;
+  padding: 12px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.025);
@@ -2404,7 +2416,7 @@ button.astral-am-workspace-item:hover {
   min-height: 34px;
   align-items: center;
   gap: 8px;
-  padding: 7px 9px;
+  padding: 10px 12px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.035);
@@ -2419,38 +2431,55 @@ button.astral-am-workspace-item:hover {
 }
 
 .astral-am-api-config-heading {
-  display: flex;
+  display: grid;
   flex: 0 0 auto;
-  align-items: baseline;
-  gap: 9px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title action"
+    "hint action";
+  align-items: start;
+  column-gap: 16px;
+  row-gap: 4px;
   min-width: 0;
+}
+
+.astral-am-api-config-heading.is-primary {
+  padding: 0;
 }
 
 .astral-am-api-config-heading strong {
+  grid-area: title;
   color: #edf5fb;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.35;
+  letter-spacing: 0.1px;
 }
 
 .astral-am-api-config-heading span {
+  grid-area: hint;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 72ch;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: normal;
 }
 
 .astral-am-config-back {
+  grid-area: action;
+  align-self: start;
   flex: 0 0 auto;
-  margin-left: auto;
+  margin-left: 0;
+  white-space: nowrap;
 }
 
 .astral-am-api-config-panel {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   flex-direction: column;
-  gap: 9px;
+  gap: 12px;
   min-height: 0;
-  padding-right: 2px;
-  overflow: auto;
+  padding-right: 0;
+  overflow: visible;
 }
 
 .astral-am-api-provider-panel,
@@ -2458,8 +2487,8 @@ button.astral-am-workspace-item:hover {
 .astral-am-api-task-section {
   display: grid;
   flex: 0 0 auto;
-  gap: 9px;
-  padding: 11px;
+  gap: 12px;
+  padding: 12px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.025);
@@ -2480,7 +2509,7 @@ button.astral-am-workspace-item:hover {
 .astral-am-api-runtime-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(170px, 1fr));
-  gap: 9px;
+  gap: 12px;
 }
 
 .astral-am-api-runtime-grid .astral-am-textarea {
@@ -2492,7 +2521,7 @@ button.astral-am-workspace-item:hover {
 .astral-am-api-task-title {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .astral-am-api-provider-toolbar {
@@ -2586,6 +2615,7 @@ button.astral-am-workspace-item:hover {
 
 .astral-am-input-with-action > .astral-am-button {
   flex: 0 0 auto;
+  min-height: 36px;
 }
 
 .astral-am-api-task-heading,
@@ -2595,7 +2625,7 @@ button.astral-am-workspace-item:hover {
 
 .astral-am-api-task-heading {
   display: grid;
-  gap: 2px;
+  gap: 4px;
 }
 
 .astral-am-api-task-title {
@@ -2609,14 +2639,14 @@ button.astral-am-workspace-item:hover {
 .astral-am-api-task-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(220px, 1fr));
-  gap: 9px;
+  gap: 12px;
 }
 
 .astral-am-api-task-card {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  padding: 9px;
+  padding: 12px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.025);
@@ -2625,8 +2655,8 @@ button.astral-am-workspace-item:hover {
 .astral-am-chat-config-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(170px, 1fr));
-  gap: 9px;
-  padding: 11px;
+  gap: 12px;
+  padding: 0;
 }
 
 .astral-am-field {
@@ -2661,7 +2691,11 @@ button.astral-am-workspace-item:hover {
 
 .astral-am-chat-config-actions {
   justify-content: space-between;
-  padding: 0 11px 10px;
+  padding: 0 12px;
+}
+
+.astral-am-api-config-pane .astral-am-action-status {
+  padding: 0 12px;
 }
 
 .astral-am-chat-workspace {
@@ -4237,18 +4271,22 @@ button.astral-am-workspace-item:hover {
     grid-template-columns: repeat(2, minmax(150px, 1fr));
   }
 
-  .astral-am-api-config-heading,
   .astral-am-api-provider-toolbar {
     align-items: stretch;
     flex-direction: column;
   }
 
   .astral-am-api-config-heading {
-    gap: 2px;
+    grid-template-areas:
+      "title"
+      "hint"
+      "action";
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
   }
 
-  .astral-am-api-config-heading span {
-    white-space: normal;
+  .astral-am-config-back {
+    justify-self: start;
   }
 
   .astral-am-api-provider-tabs {
@@ -4323,7 +4361,8 @@ button.astral-am-workspace-item:hover {
 
 @media (max-width: 560px) {
   .astral-am-header,
-  .astral-am-pane {
+  .astral-am-pane,
+  .astral-am-api-config-pane {
     padding-right: 12px;
     padding-left: 12px;
   }

@@ -403,7 +403,10 @@ class AssetLibraryTests(unittest.TestCase):
       ["explorer.exe", f"/select,{os.path.abspath(image)}"],
       close_fds=True,
     )
-    focus.assert_called_once_with(os.path.dirname(os.path.abspath(image)))
+    focus.assert_called_once_with(
+      os.path.dirname(os.path.abspath(image)),
+      before=mock.ANY,
+    )
 
   @unittest.skipUnless(os.name == "nt", "Windows Explorer path formatting")
   def test_opens_directory_and_brings_explorer_to_front(self):
@@ -420,7 +423,10 @@ class AssetLibraryTests(unittest.TestCase):
       asset_library.open_asset_target(str(folder), "directory")
 
     startfile.assert_called_once_with(os.path.abspath(folder))
-    focus.assert_called_once_with(os.path.abspath(folder))
+    focus.assert_called_once_with(
+      os.path.abspath(folder),
+      before=mock.ANY,
+    )
 
   def test_reveals_file_in_macos_finder(self):
     image = self.output_root / "frame 1.png"

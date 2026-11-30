@@ -63,7 +63,18 @@ function readStoredLanguage() {
   }
 }
 
-let currentLanguage = readStoredLanguage();
+function readExplicitLanguage() {
+  try {
+    return window.localStorage?.getItem(LANGUAGE_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+// Resolved on first use instead of at module load: extension modules can be
+// imported before ComfyUI's settings store exists, which used to freeze the
+// UI language to English and leave the sidebar label untranslated.
+let currentLanguage = null;
 
 function preserveWhitespace(source, translated) {
   const leading = source.match(/^\s*/)?.[0] || "";
@@ -71,7 +82,7 @@ function preserveWhitespace(source, translated) {
   return `${leading}${translated}${trailing}`;
 }
 
-export function translateUiText(value, language = currentLanguage) {
+export function translateUiText(value, language = getLanguage()) {
   const source = String(value ?? "");
   if (normalizeLanguage(language) !== "zh" || !/[A-Za-z]/.test(source)) {
     return source;
@@ -89,7 +100,19 @@ export function translateUiText(value, language = currentLanguage) {
 }
 
 export function getLanguage() {
+  if (currentLanguage === null) currentLanguage = readStoredLanguage();
   return currentLanguage;
+}
+
+/** Re-read Comfy.Locale after the settings store finishes loading. An explicit
+ *  choice from the panel's language toggle always wins. */
+export function refreshLanguageFromLocale() {
+  if (readExplicitLanguage()) return getLanguage();
+  const locale = readComfyLocale();
+  if (!locale) return getLanguage();
+  const next = locale.startsWith("zh") ? "zh" : "en";
+  if (next === getLanguage()) return currentLanguage;
+  return setLanguage(next, { persist: false });
 }
 
 export function setLanguage(language, { persist = true } = {}) {
@@ -108,7 +131,7 @@ export function setLanguage(language, { persist = true } = {}) {
 }
 
 export function toggleLanguage(options) {
-  return setLanguage(currentLanguage === "zh" ? "en" : "zh", options);
+  return setLanguage(getLanguage() === "zh" ? "en" : "zh", options);
 }
 
 export function onLanguageChange(listener) {
@@ -131,9 +154,10 @@ function isExplicitlySkipped(element) {
 function localizeTextNode(node) {
   if (!node?.parentElement || isUserContent(node.parentElement)) return;
   const currentValue = node.nodeValue || "";
+  const language = getLanguage();
   let state = textSources.get(node);
 
-  if (currentLanguage === "en") {
+  if (language === "en") {
     if (!state) return;
     if (currentValue === state.rendered) {
       if (currentValue !== state.source) node.nodeValue = state.source;
@@ -151,13 +175,14 @@ function localizeTextNode(node) {
     state = { source: currentValue, rendered: currentValue };
     textSources.set(node, state);
   }
-  const translated = translateUiText(state.source, currentLanguage);
+  const translated = translateUiText(state.source, language);
   state.rendered = translated;
   if (translated !== currentValue) node.nodeValue = translated;
 }
 
 function localizeAttribute(element, attribute) {
   if (!element?.getAttribute || isExplicitlySkipped(element)) return;
+  const language = getLanguage();
   let originals = attributeSources.get(element);
   const currentValue = element.getAttribute(attribute);
   if (currentValue === null) return;
@@ -166,7 +191,7 @@ function localizeAttribute(element, attribute) {
     attributeSources.set(element, originals);
   }
 
-  if (currentLanguage === "en") {
+  if (language === "en") {
     const state = originals.get(attribute);
     if (!state) return;
     if (currentValue === state.rendered) {
@@ -186,14 +211,14 @@ function localizeAttribute(element, attribute) {
     state = { source: currentValue, rendered: currentValue };
     originals.set(attribute, state);
   }
-  const translated = translateUiText(state.source, currentLanguage);
+  const translated = translateUiText(state.source, language);
   state.rendered = translated;
   if (translated !== currentValue) element.setAttribute(attribute, translated);
 }
 
 function localizeElement(element) {
   if (!element || element.nodeType !== 1) return;
-  element.setAttribute("data-astral-language", currentLanguage);
+  element.setAttribute("data-astral-language", getLanguage());
   for (const attribute of TRANSLATABLE_ATTRIBUTES) {
     localizeAttribute(element, attribute);
   }

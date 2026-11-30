@@ -16,10 +16,8 @@ const SET_GROUP_WIDTH_VERSION = 3;
 const SET_GET_SIDE_RADIUS = 14;
 const SET_GROUP_PORT_X = SET_GET_SIDE_RADIUS;
 const GET_GROUP_OUTPUT_HIT_INSET = 5;
-const GET_GROUP_BRACE_HIT_SLOP = 3;
 const SET_GET_MOVE_CURSOR_MARGIN = 3;
 const SET_GROUP_PORT_LABEL_OFFSET_X = 9;
-const SET_GROUP_PORT_CLICK_DELAY_MS = 360;
 const SET_GET_SLOT_RADIUS = 4;
 const SET_GET_SLOT_FONT = "12px Inter, sans-serif";
 const SET_GET_SLOT_TEXT_COLOR = "#AAA";
@@ -541,6 +539,61 @@ export function isSetGetBraceStrokePoint(node, localPos, tolerance = 3) {
       edgeX, bottomCenterY,
       margin, toleranceSquared,
     )
+  );
+}
+
+
+/** Native slot hit boxes around the visible port dots: 20x20 for SetGroup
+ *  inputs (synced slot bounds), 30x20 around the GetGroup output anchor. */
+function isSetGetPortHitPoint(node, localX, localY) {
+  if (!node) return false;
+  if (node._astralBraceSide === "right") {
+    const width = Math.max(
+      GET_GROUP_MIN_WIDTH,
+      Number(node.size?.[0]) || GET_GROUP_MIN_WIDTH,
+    );
+    const anchorX = (
+      Math.max(SET_GET_SIDE_RADIUS, width - SET_GET_SIDE_RADIUS)
+      - GET_GROUP_OUTPUT_HIT_INSET
+    );
+    for (let index = 0; index < (node.outputs?.length || 0); index += 1) {
+      // Keep the trailing empty slot in the hit area: dragging its dot is how
+      // a new GetGroup port gets bound to a matching SetGroup port.
+      const output = node.outputs[index];
+      if (!output) continue;
+      if (
+        Math.abs(localX - anchorX) <= 15
+        && Math.abs(localY - getSetGetSlotLocalY(index)) <= 10
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  for (let index = 0; index < (node.inputs?.length || 0); index += 1) {
+    if (!node.inputs[index]) continue;
+    if (
+      Math.abs(localX - SET_GROUP_PORT_X) <= 10
+      && Math.abs(localY - getSetGetSlotLocalY(index)) <= 10
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+
+/** The cards are transparent, so only the drawn brace, the port labels and
+ *  the port dots belong to the node. The blank body must fall through to the
+ *  canvas instead of turning into a large invisible drag handle. */
+function isSetGetNodeHitPoint(node, localX, localY, scale) {
+  const margin = SET_GET_MOVE_CURSOR_MARGIN
+    / Math.max(1e-6, Number(scale) || 1);
+  return (
+    isSetGetBraceStrokePoint(node, [localX, localY], margin)
+    || isSetGetPortHitPoint(node, localX, localY)
+    || Boolean(node?.getPortNameHit?.([localX, localY]))
   );
 }
 
@@ -1264,25 +1317,15 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
   }
 
   isPointInside(x, y) {
-    const inherited = super.isPointInside;
-    if (
-      typeof inherited === "function"
-      && inherited.call(this, x, y)
-    ) {
-      return true;
-    }
-
     const left = Number(this.pos?.[0]) || 0;
     const top = Number(this.pos?.[1]) || 0;
     const scale = Math.max(1e-6, Number(app.canvas?.ds?.scale) || 1);
 
     // The left brace is stroked on the node boundary. Include its outer
     // antialiased edge and rounded corners in the same 3px screen-space area.
-    return isSetGetBraceStrokePoint(
-      this,
-      [x - left, y - top],
-      SET_GET_MOVE_CURSOR_MARGIN / scale,
-    );
+    // Port labels and dots keep their own hit boxes; the transparent body in
+    // between does not belong to the node.
+    return isSetGetNodeHitPoint(this, x - left, y - top, scale);
   }
 
   drawBadges() {}
@@ -1432,43 +1475,9 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
       if (x < labelStartX || x > labelStartX + labelWidth) continue;
       return {
         slot: index,
-        direction: y < slotY ? -1 : 1,
       };
     }
     return null;
-  }
-
-
-  cancelPortClickTimer() {
-    const pending = this._astralPendingPortClick;
-    if (pending?.timer != null) clearTimeout(pending.timer);
-    this._astralPendingPortClick = null;
-  }
-
-
-  schedulePortClick(hit, event) {
-    this.cancelPortClickTimer();
-    const pending = {
-      slot: hit.slot,
-      direction: hit.direction,
-      event,
-      timer: null,
-    };
-    pending.timer = setTimeout(() => {
-      if (this._astralPendingPortClick !== pending) return;
-      this._astralPendingPortClick = null;
-      this.movePort(pending.slot, pending.direction);
-    }, SET_GROUP_PORT_CLICK_DELAY_MS);
-    this._astralPendingPortClick = pending;
-  }
-
-
-  applyPendingPortClick() {
-    const pending = this._astralPendingPortClick;
-    if (!pending) return false;
-    if (pending.timer != null) clearTimeout(pending.timer);
-    this._astralPendingPortClick = null;
-    return this.movePort(pending.slot, pending.direction);
   }
 
 
@@ -1484,7 +1493,6 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
   installPortReorderHandlers(pointer, hit) {
     if (app.canvas?.pointer !== pointer) return false;
     pointer.onDragStart = (activePointer, event) => {
-      this.cancelPortClickTimer();
       this.beginPortReorder(hit.slot, activePointer || pointer, event);
     };
     pointer.onDrag = (event) => this.updatePortReorderTarget(event);
@@ -1549,7 +1557,6 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
         return;
       }
       gesture.active = true;
-      this.cancelPortClickTimer();
       // Keep the normal CanvasPointer drag callbacks as well. In frontends
       // where pointer capture is lost early, these window listeners still
       // complete the reorder.
@@ -1564,7 +1571,6 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
       const wasActive = gesture.active;
       this.cancelPortPointerFallback();
       if (!wasActive) return;
-      this.cancelPortClickTimer();
       this.finishPortReorder(upEvent);
     };
     const onCancel = () => {
@@ -1692,14 +1698,8 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
     if (!pointer) return false;
     if (hit) {
       const targetInput = this.inputs?.[hit.slot] || null;
-      const nativeClick = pointer.onClick;
       const nativeDoubleClick = pointer.onDoubleClick;
-      pointer.onClick = (clickEvent) => {
-        nativeClick?.(clickEvent);
-        this.schedulePortClick(hit, event);
-      };
       pointer.onDoubleClick = (doubleClickEvent) => {
-        this.cancelPortClickTimer();
         this.cancelPortPointerFallback();
         this.cancelPortReorder();
         nativeDoubleClick?.(doubleClickEvent);
@@ -1720,7 +1720,6 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
 
 
   onRemoved() {
-    this.cancelPortClickTimer();
     this.cancelPortPointerFallback();
     this.cancelPortReorder();
     if (this._astralSetInputSyncTimer != null) {
@@ -2642,48 +2641,14 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
   }
 
   isPointInside(x, y) {
-    const inherited = super.isPointInside;
-    if (
-      typeof inherited === "function"
-      && inherited.call(this, x, y)
-    ) {
-      return true;
-    }
-
     const left = Number(this.pos?.[0]) || 0;
     const top = Number(this.pos?.[1]) || 0;
-    const width = Math.max(
-      GET_GROUP_MIN_WIDTH,
-      Number(this.size?.[0]) || GET_GROUP_MIN_WIDTH,
-    );
-    const height = getSetGetNodeHeight(this.outputs?.length || 1);
-    const right = left + width;
-    const bottom = top + height;
     const scale = Math.max(1e-6, Number(app.canvas?.ds?.scale) || 1);
 
-    if (x >= left && x < right && y >= top && y < bottom) {
-      return true;
-    }
-
-    if (
-      isSetGetBraceStrokePoint(
-        this,
-        [x - left, y - top],
-        SET_GET_MOVE_CURSOR_MARGIN / scale,
-      )
-    ) {
-      return true;
-    }
-
-    // The right brace is stroked on the node boundary. LiteGraph treats the
-    // boundary as exclusive, so include the visible line and its antialiasing
-    // without extending the whole node body to the right.
-    return (
-      x >= right - 1
-      && x <= right + GET_GROUP_BRACE_HIT_SLOP
-      && y >= top - GET_GROUP_BRACE_HIT_SLOP
-      && y <= bottom + GET_GROUP_BRACE_HIT_SLOP
-    );
+    // The right brace is stroked on the node boundary. Only the visible line,
+    // the port labels and the port dots belong to the node; the transparent
+    // body stays with the canvas instead of becoming a large drag handle.
+    return isSetGetNodeHitPoint(this, x - left, y - top, scale);
   }
 
   drawBadges() {}
@@ -2758,16 +2723,9 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
       if (x < labelAnchorX - labelWidth || x > labelAnchorX) continue;
       return {
         slot: index,
-        direction: y < slotY ? -1 : 1,
       };
     }
     return null;
-  }
-
-  cancelPortClickTimer() {
-    const pending = this._astralPendingPortClick;
-    if (pending?.timer != null) clearTimeout(pending.timer);
-    this._astralPendingPortClick = null;
   }
 
   cancelPortPointerFallback() {
@@ -2781,7 +2739,6 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
   installPortReorderHandlers(pointer, hit) {
     if (app.canvas?.pointer !== pointer) return false;
     pointer.onDragStart = (activePointer, event) => {
-      this.cancelPortClickTimer();
       this.beginPortReorder(hit.slot, activePointer || pointer, event);
     };
     pointer.onDrag = (event) => this.updatePortReorderTarget(event);
@@ -2838,7 +2795,6 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
         return;
       }
       gesture.active = true;
-      this.cancelPortClickTimer();
       this.installPortReorderHandlers(pointer, hit);
       if (!this._astralPortDragState) {
         this.beginPortReorder(hit.slot, pointer, moveEvent);
@@ -2850,7 +2806,6 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
       const wasActive = gesture.active;
       this.cancelPortPointerFallback();
       if (!wasActive) return;
-      this.cancelPortClickTimer();
       this.finishPortReorder(upEvent);
     };
     const onCancel = () => {
@@ -3020,7 +2975,6 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
     if (hit && pointer) {
       const nativeDoubleClick = pointer.onDoubleClick;
       pointer.onDoubleClick = (doubleClickEvent) => {
-        this.cancelPortClickTimer();
         this.cancelPortPointerFallback();
         this.cancelPortReorder();
         nativeDoubleClick?.(doubleClickEvent);
@@ -3034,7 +2988,6 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
   }
 
   onRemoved() {
-    this.cancelPortClickTimer();
     this.cancelPortPointerFallback();
     this.cancelPortReorder();
   }
@@ -3614,10 +3567,14 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
   removePortName(name) {
     const key = portNameKey(name);
     const names = this.getRequestedNames();
+    const index = names.findIndex(
+      (entry) => portNameKey(entry) === key,
+    );
+    if (index < 0) return;
+    this.disconnectPortAtSlot(index);
     const remaining = names.filter(
       (entry) => portNameKey(entry) !== key,
     );
-    if (remaining.length === names.length) return;
     this.setRequestedNames(remaining);
     app.canvas?.setDirty?.(true, true);
   }
@@ -3625,9 +3582,37 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
   removePortAtSlot(slot) {
     const names = this.getRequestedNames();
     if (slot < 0 || slot >= names.length) return;
+    // Drop the links first: rebuilding outputs could otherwise reattach them
+    // to whichever port slides into the removed slot.
+    this.disconnectPortAtSlot(slot);
     names.splice(slot, 1);
     this.setRequestedNames(names);
     app.canvas?.setDirty?.(true, true);
+  }
+
+  disconnectPortAtSlot(slot) {
+    const index = Math.trunc(Number(slot));
+    const output = this.outputs?.[index];
+    if (!output || output._astralGetPlaceholder) return false;
+    const linkIds = [...(output.links || [])];
+    if (!linkIds.length) return false;
+    if (typeof this.disconnectOutput === "function") {
+      this.disconnectOutput(index);
+    } else {
+      for (const linkId of linkIds) {
+        const link = graphLink(this.graph, linkId);
+        if (!link) continue;
+        if (typeof link.disconnect === "function") {
+          link.disconnect(this.graph, "output");
+        } else {
+          this.graph?.removeLink?.(linkId);
+        }
+      }
+      if (Array.isArray(output.links)) output.links.length = 0;
+    }
+    this.graph?.change?.();
+    app.canvas?.setDirty?.(true, true);
+    return true;
   }
 
   movePortTo(slotIndexToMove, targetSlot) {
@@ -3807,18 +3792,37 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
         : null;
     }
 
+    const output = this.outputs[outputIndex];
+    const placeholder = Boolean(output?._astralGetPlaceholder);
     const port = this.getResolvedPort(outputIndex);
-    const portChoices = this.getPortChoiceOptions(outputIndex);
-    return [
-      {
-        content: "Go to Matching SetGroup",
-        disabled: !port?.setNode,
-        callback: () => this.goToSetGroup(outputIndex),
-      },
-      ...portChoices.filter(
-        (option) => option?.content !== "Select SetGroup Port",
-      ),
-    ];
+    const options = [];
+    if (!placeholder) {
+      options.push(
+        {
+          // ComfyUI's canvas menu intercepts this exact English content and
+          // requires a native slot descriptor. Keep the visible label in title
+          // so our GetGroup-specific callback always runs.
+          title: "Disconnect Links",
+          value: "astral-disconnect-links",
+          disabled: !(output?.links?.length > 0),
+          callback: () => this.disconnectPortAtSlot(outputIndex),
+        },
+        null,
+        {
+          title: "Remove Slot",
+          value: "astral-remove-slot",
+          className: "danger",
+          callback: () => this.removePortAtSlot(outputIndex),
+        },
+        null,
+      );
+    }
+    options.push({
+      content: "Go to Matching SetGroup",
+      disabled: !port?.setNode,
+      callback: () => this.goToSetGroup(outputIndex),
+    });
+    return options;
   }
 
 
