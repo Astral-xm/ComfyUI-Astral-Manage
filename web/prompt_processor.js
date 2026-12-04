@@ -15,7 +15,7 @@ import {
   languageButtonTitle,
   localizeRoot,
   toggleLanguage,
-} from "./prompt_processor_i18n.js?v=20261204-1";
+} from "./prompt_processor_i18n.js?v=20261204-2";
 import { nextPromptProcessorSize } from "./prompt_processor_size.js?v=20261204-reorg";
 import { applyPromptProcessorPassThrough } from "./prompt_processor_passthrough.js?v=20261204-reorg";
 
