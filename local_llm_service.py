@@ -9,7 +9,7 @@ import threading
 from functools import wraps
 from typing import Any, Callable
 
-from .prompt_library import _atomic_write_json, _read_json
+from .prompt_library import _read_json
 
 
 LOCAL_LLM_CONFIG_FILENAME = "local-llm-config.json"
@@ -430,21 +430,6 @@ def load_local_llm_config(
     models_root=models_root,
     require_model_file=False,
   )
-
-
-def save_local_llm_config(
-  data_directory: str,
-  payload: dict[str, Any],
-  *,
-  models_root: str | None = None,
-) -> dict[str, Any]:
-  config = _normalize_local_llm_config(
-    payload,
-    models_root=models_root,
-    require_model_file=True,
-  )
-  _atomic_write_json(_config_path(data_directory), config)
-  return copy.deepcopy(config)
 
 
 def _local_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
