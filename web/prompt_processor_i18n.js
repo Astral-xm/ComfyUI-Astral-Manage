@@ -263,7 +263,7 @@ function ensureObserver() {
       const target = mutation.target;
       const element = target.nodeType === 1 ? target : target.parentElement;
       const root = element?.closest?.(".astral-pe");
-      if (root) touched.add(root);
+      if (root && roots.has(root)) touched.add(root);
     }
     for (const root of touched) applyRoot(root);
   });
@@ -286,7 +286,10 @@ export function localizeRoot(root) {
 export function forgetRoot(root) {
   if (!root) return;
   roots.delete(root);
-  if (observer) observer.unobserve(root);
+  if (roots.size === 0 && observer) {
+    observer.disconnect();
+    observer = null;
+  }
 }
 
 export function toggleLanguage() {
