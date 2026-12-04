@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
-const NODE_TYPE = "LoRA Stack Loader";
+const NODE_TYPE = "Multi-LoRA Loader";
 const MAX_TRIGGERS = 6;
 const MIN_NODE_WIDTH = 440;
 const MAIN_ROW_HEIGHT = 20;

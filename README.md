@@ -7,13 +7,13 @@
 
 作者：**Astral星芒** · 许可证：**AGPL-3.0** · 原作者署名保留在本 README 与 `NOTICE.md` 中
 
-ComfyUI 自定义节点与资产管理合集，包含 `LoRA Stack Loader`、`String Mode Selector`、`SetGroup` / `GetGroup`、`System Prompt`、`Prompt Processor`、`Prompt Skill Loader`，以及通过 ComfyUI 侧边栏“资产管理”图标打开的资产管理器（提示词、媒体、模型、LoRA 管理与 API 对话）。资产管理器右上角的 `ComfyUI-Astral-Manage` 标题可点击打开 GitHub 发布页。
+ComfyUI 自定义节点与资产管理合集，包含 `Multi-LoRA Loader`、`String Mode Selector`、`SetGroup` / `GetGroup`、`System Prompt`、`Prompt Processor`、`Prompt Skill Loader`，以及通过 ComfyUI 侧边栏“资产管理”图标打开的资产管理器（提示词、媒体、模型、LoRA 管理与 API 对话）。资产管理器右上角的 `ComfyUI-Astral-Manage` 标题可点击打开 GitHub 发布页。
 
 ## 功能一览
 
 | 模块 | 节点分类 | 功能 |
 | --- | --- | --- |
-| `LoRA Stack Loader` | `AssetManagement` | 多 LoRA 堆叠加载，每个 LoRA 最多附带 6 个触发词 |
+| `Multi-LoRA Loader` | `AssetManagement` | 多 LoRA 堆叠加载，每个 LoRA 最多附带 6 个触发词 |
 | `String Mode Selector` | `Astral/Utilities` | 单选模式提示词并输出字符串 |
 | `SetGroup` / `GetGroup` | `Astral/Set & Get` | 用分组保存和读取中间值 |
 | `System Prompt` | `Astral/Prompt` | 将已保存的系统提示词模板放到画布并输出 `STRING` |
@@ -46,7 +46,7 @@ https://github.com/Astral-xm/ComfyUI-Astral-Manage
 ComfyUI/custom_nodes/ComfyUI-Astral-Manage
 ```
 
-重启 ComfyUI。`LoRA Stack Loader` 的部分交互复用了已安装的 `rgthree-comfy` 的对话框和菜单样式。
+重启 ComfyUI。`Multi-LoRA Loader` 的部分交互复用了已安装的 `rgthree-comfy` 的对话框和菜单样式。
 
 ## 依赖
 
@@ -65,7 +65,7 @@ ComfyUI/custom_nodes/ComfyUI-Astral-Manage
 
 - `llama-cpp-python`：本地 GGUF 对话，安装方式见下节。
 - `ffmpeg`：聊天附件视频抽帧，需要位于系统 `PATH`。
-- `rgthree-comfy`：`LoRA Stack Loader` 的对话框与菜单样式；未安装时节点仍可正常使用。
+- `rgthree-comfy`：`Multi-LoRA Loader` 的对话框与菜单样式；未安装时节点仍可正常使用。
 
 ### 本地 GGUF 对话
 
@@ -83,7 +83,9 @@ python -m pip install -e ".[local-llm]"
 
 若使用 GPU，请优先使用与当前 CUDA 环境匹配的 `llama-cpp-python` 预编译包；首次加载较大的 GGUF 模型可能需要明显更长时间，并占用与模型、上下文长度和卸载层数相应的内存或显存。
 
-## LoRA Stack Loader
+## Multi-LoRA Loader
+
+> 节点类型 ID 已从 `LoRA Stack Loader` 改为 `Multi-LoRA Loader`；旧工作流中的 `LoRA Stack Loader` 节点不会被自动迁移，需要重新添加并重新连线。
 
 在 rgthree `Power Lora Loader` 的交互方式基础上，为每个 LoRA 增加最多 6 个触发词，并在加载 LoRA 的同时输出勾选的触发词。
 
