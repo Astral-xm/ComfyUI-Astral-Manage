@@ -471,9 +471,11 @@ GET  /assets-astral/thumbnails/proxy
 
 The node definitions use English as their source language. Chinese node names,
 descriptions, input labels and combo options come from
-`locales/zh/nodeDefs.json` through ComfyUI's native translation; canvas panel
-text is left to DD-Translation. The Asset Manager, which only exists in the full
-build, keeps its own dictionary (`web/astral_i18n_dict.js`).
+`locales/zh/nodeDefs.json` through ComfyUI's native translation; other canvas
+panel text is left to DD-Translation. The Prompt Processor panel carries its own
+EN/中 toggle and an independent dictionary (`web/prompt_processor_i18n.js`). The
+Asset Manager, which only exists in the full build, keeps its own dictionary
+(`web/astral_i18n_dict.js`).
 
 ### API host policy
 
