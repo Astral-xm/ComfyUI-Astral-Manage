@@ -563,3 +563,72 @@
     max-height: 240px;
   }
 }
+
+@container (max-width: 300px) {
+  .astral-pp-chat {
+    flex-direction: column;
+  }
+
+  .astral-pp-sessions {
+    flex: 0 0 auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: auto;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .astral-pp-session-actions {
+    flex: 1 1 auto;
+    flex-direction: row;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .astral-pp-session-actions .astral-pp-session-button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .astral-pp-session-list {
+    flex: 1 1 100%;
+    flex-direction: row;
+    max-height: none;
+    min-width: 0;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-right: 0;
+    padding-bottom: 2px;
+  }
+
+  .astral-pp-session {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 92px;
+    max-width: 150px;
+  }
+
+  .astral-pp-compose {
+    flex-direction: column;
+  }
+
+  .astral-pp-compose-actions {
+    flex-direction: row;
+  }
+
+  .astral-pp-compose-actions .astral-pp-button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@container (max-width: 260px) {
+  .astral-pp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .astral-pp-hint {
+    display: none;
+  }
+}

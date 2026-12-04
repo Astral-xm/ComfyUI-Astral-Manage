@@ -3,7 +3,8 @@ import { api } from "../../scripts/api.js";
 
 const NODE_TYPE = "Multi-LoRA Loader";
 const MAX_TRIGGERS = 6;
-const MIN_NODE_WIDTH = 440;
+const MIN_NODE_WIDTH = 260;
+const DEFAULT_NODE_WIDTH = 440;
 const MAIN_ROW_HEIGHT = 20;
 const TRIGGER_ROW_HEIGHT = 26;
 const HEADER_HEIGHT = 20;
@@ -685,8 +686,8 @@ function redraw(node) {
 
 function resizeNodeToContent(node) {
   const computed = node.computeSize();
-  const width = Math.max(node.size?.[0] ?? 0, computed[0] ?? 0);
-  const height = Math.max(node.size?.[1] ?? 0, computed[1], 100);
+  const width = Math.max(node.size?.[0] ?? 0, computed[0] ?? 0, MIN_NODE_WIDTH);
+  const height = Math.max(computed[1] ?? 0, 100);
   node.setSize([width, height]);
   redraw(node);
 }
@@ -694,12 +695,16 @@ function resizeNodeToContent(node) {
 function restoredNodeSize(node, info, computed) {
   const savedWidth = Number(info?.size?.[0]);
   const savedHeight = Number(info?.size?.[1]);
+  const contentHeight = Math.max(computed?.[1] ?? 0, 100);
   if (savedWidth > 0 && savedHeight > 0) {
-    return [savedWidth, savedHeight];
+    return [
+      Math.max(savedWidth, MIN_NODE_WIDTH),
+      Math.max(savedHeight, contentHeight),
+    ];
   }
   return [
-    Math.max(node?.size?.[0] ?? 0, computed?.[0] ?? 0, MIN_NODE_WIDTH),
-    Math.max(node?.size?.[1] ?? 0, computed?.[1] ?? 0, 100),
+    Math.max(node?.size?.[0] ?? 0, computed?.[0] ?? 0, DEFAULT_NODE_WIDTH),
+    Math.max(node?.size?.[1] ?? 0, contentHeight),
   ];
 }
 
@@ -869,9 +874,10 @@ class AstralHeaderWidget {
     const widgets = getLoraWidgets(node);
     if (!widgets.length) return;
 
+    const nodeWidth = Number(node?.size?.[0]) || width;
     const onCount = widgets.filter((widget) => widget.value?.on !== false).length;
     const allState = onCount === widgets.length ? true : onCount === 0 ? false : null;
-    const rowLayout = widgets[0].layout(width, y);
+    const rowLayout = widgets[0].layout(nodeWidth, y);
 
     ctx.save();
     drawToggle(ctx, 10, y + 3, 24, 14, allState);
@@ -924,8 +930,9 @@ class AstralButtonWidget {
   }
 
   draw(ctx, node, width, y, height) {
+    const nodeWidth = Number(node?.size?.[0]) || width;
     ctx.save();
-    roundRect(ctx, 15, y + 2, width - 30, height - 4, 5);
+    roundRect(ctx, 15, y + 2, nodeWidth - 30, height - 4, 5);
     ctx.fillStyle = this.hovered ? "#424242" : LiteGraph.WIDGET_BGCOLOR;
     ctx.strokeStyle = LiteGraph.WIDGET_OUTLINE_COLOR;
     ctx.fill();
@@ -933,7 +940,7 @@ class AstralButtonWidget {
     ctx.fillStyle = LiteGraph.WIDGET_TEXT_COLOR;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(this.label, width / 2, y + height / 2);
+    ctx.fillText(this.label, nodeWidth / 2, y + height / 2);
     ctx.restore();
   }
 
@@ -1038,11 +1045,12 @@ class AstralLoraRowWidget {
   }
 
   draw(ctx, node, width, y, height) {
-    const layout = this.layout(width, y);
+    const nodeWidth = Number(node?.size?.[0]) || width;
+    const layout = this.layout(nodeWidth, y);
     const midY = y + MAIN_ROW_HEIGHT / 2;
 
     ctx.save();
-    roundRect(ctx, layout.margin, y + 1, width - layout.margin * 2, MAIN_ROW_HEIGHT - 2, 5);
+    roundRect(ctx, layout.margin, y + 1, nodeWidth - layout.margin * 2, MAIN_ROW_HEIGHT - 2, 5);
     ctx.fillStyle = LiteGraph.WIDGET_BGCOLOR;
     ctx.strokeStyle = LiteGraph.WIDGET_OUTLINE_COLOR;
     ctx.globalAlpha = 0.85;
@@ -1093,7 +1101,7 @@ class AstralLoraRowWidget {
     );
 
     for (let index = 0; index < this.value.triggers.length; index++) {
-      this.drawTrigger(ctx, width, y, index);
+      this.drawTrigger(ctx, nodeWidth, y, index);
     }
     ctx.restore();
   }
@@ -1367,7 +1375,7 @@ function addAstralNodeMethods(nodeType) {
     this._astralLoraCounter = 0;
     this._astralAddButton = null;
     this.addAstralChrome();
-    this.setSize([Math.max(this.size?.[0] ?? 0, MIN_NODE_WIDTH), this.computeSize()[1]]);
+    this.setSize([Math.max(this.size?.[0] ?? 0, DEFAULT_NODE_WIDTH), this.computeSize()[1]]);
     return result;
   };
 
@@ -1392,6 +1400,18 @@ function addAstralNodeMethods(nodeType) {
     this.setSize(restoredNodeSize(this, info, this.computeSize()));
     redraw(this);
     return result;
+  };
+
+  const originalOnResize = nodeType.prototype.onResize;
+  nodeType.prototype.onResize = function (size) {
+    if (size && Number.isFinite(Number(size[0]))) {
+      size[0] = Math.max(Number(size[0]), MIN_NODE_WIDTH);
+    }
+    if (size && Number.isFinite(Number(size[1]))) {
+      const content = this.computeSize?.();
+      size[1] = Math.max(Number(size[1]), content?.[1] ?? 0, 100);
+    }
+    return originalOnResize?.apply(this, arguments);
   };
 
   nodeType.prototype.addAstralChrome = function () {

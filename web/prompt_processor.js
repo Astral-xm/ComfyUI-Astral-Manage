@@ -17,13 +17,13 @@ import {
   toggleLanguage,
 } from "./prompt_processor_i18n.js?v=20261204-2";
 import { nextPromptProcessorSize } from "./prompt_processor_size.js?v=20261204-reorg";
-import { applyPromptProcessorPassThrough } from "./prompt_processor_passthrough.js?v=20261204-reorg";
+import { applyPromptProcessorPassThrough } from "./prompt_processor_passthrough.js?v=20261205-bypass";
 
 const NODE_TYPE = "Prompt Processor";
 const STYLE_URL =
-  "/extensions/ComfyUI-Astral-Manage/prompt_processor.css?v=20261204-reorg";
+  "/extensions/ComfyUI-Astral-Manage/prompt_processor.css?v=20261204-narrow";
 const CONTROL_WIDGET = "astral_prompt_processor_controls";
-const CONTROL_MIN_WIDTH = 260;
+const CONTROL_MIN_WIDTH = 220;
 const CONTROL_HEIGHT_MARGIN = 2;
 const HISTORY_VERSION = 1;
 const PROFILE_LIMIT = 5;
@@ -812,6 +812,11 @@ function setupPromptProcessor(node) {
   const input = createElement("textarea", "astral-pp-input astral-pp-textarea");
   input.rows = 3;
   input.placeholder = "Type a message...";
+  // Running the whole graph uses the hidden prompt_text widget, so mirror the
+  // panel text into it as the user types instead of only on Send.
+  input.addEventListener("input", () => {
+    syncWidget(node, widgets.prompt_text, input.value);
+  });
   const compose = createElement("div", "astral-pp-compose");
   const actions = createElement("div", "astral-pp-compose-actions");
   const send = createElement("button", "astral-pp-button is-primary", "Send");
@@ -1602,8 +1607,11 @@ function setupPromptProcessor(node) {
     if (state.sending) return;
     const linkedPrompt = portLinked(TEXT_PORTS.userPrompt);
     const text = input.value.trim();
-    if (!text && !linkedPrompt) {
-      setStatus("Type a message first.", "error");
+    const hasMedia = (node.inputs || []).some(
+      (input) => parseMediaInput(input) && isMediaInputConnected(input),
+    );
+    if (!text && !linkedPrompt && !hasMedia) {
+      setStatus("Type a message or connect media first.", "error");
       return;
     }
     if (!validateConfiguration()) return;
@@ -1612,7 +1620,9 @@ function setupPromptProcessor(node) {
     syncWidget(node, widgets.prompt_text, text);
     state.conversation.messages.push({
       role: "user",
-      content: text || "(linked user prompt)",
+      content:
+        text ||
+        (linkedPrompt ? "(linked user prompt)" : "(media attachment)"),
       time: Date.now(),
       pending: true,
     });
@@ -1992,6 +2002,30 @@ app.registerExtension({
   name: "ComfyUI-Astral-Manage.PromptProcessor",
   async beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData?.name !== NODE_TYPE) return;
+    // The user_prompt port now sits above system_prompt. Saved workflows store
+    // input links by slot index, so reorder the saved inputs by name before
+    // the node configures its slots.
+    if (!nodeType.prototype.__astralPromptProcessorConfigureWrapped) {
+      const originalConfigure = nodeType.prototype.configure;
+      nodeType.prototype.configure = function (info) {
+        if (info && Array.isArray(info.inputs) && Array.isArray(this.inputs)) {
+          const saved = new Map();
+          for (const item of info.inputs) {
+            if (item?.name) saved.set(String(item.name), item);
+          }
+          info.inputs = this.inputs.map(
+            (slot) =>
+              saved.get(String(slot?.name)) || {
+                name: slot?.name,
+                type: slot?.type,
+                link: null,
+              },
+          );
+        }
+        return originalConfigure?.apply(this, arguments);
+      };
+      nodeType.prototype.__astralPromptProcessorConfigureWrapped = true;
+    }
     const originalNodeCreated = nodeType.prototype.onNodeCreated;
     nodeType.prototype.onNodeCreated = function () {
       const result = originalNodeCreated?.apply(this, arguments);

@@ -909,6 +909,13 @@ class AstralPromptProcessor:
         ),
       },
       "optional": {
+        "user_prompt": (
+          "STRING",
+          {
+            "forceInput": True,
+            "tooltip": "Linked text overrides the message typed in the chat panel.",
+          },
+        ),
         "system_prompt": (
           "STRING",
           {
@@ -920,13 +927,6 @@ class AstralPromptProcessor:
           "QWEN_TE_SKILL",
           {
             "tooltip": "Connect a Skill loader (Prompt Skill Loader or Qwen llama TE); its Skill text is added to the system prompt.",
-          },
-        ),
-        "user_prompt": (
-          "STRING",
-          {
-            "forceInput": True,
-            "tooltip": "Linked text overrides the message typed in the chat panel.",
           },
         ),
         "image": ("IMAGE",),
@@ -1040,7 +1040,10 @@ class AstralPromptProcessor:
       audio_3=audio_3,
     )
     if not prompt and not attachments:
-      raise ValueError("Enter a message before running Prompt Processor")
+      raise ValueError(
+        "Enter a message or connect image, video, or audio before running "
+        "Prompt Processor"
+      )
 
     prior_skill, prior_messages = _prompt_processor_history(chat_history)
     skill_changed = skill_key != prior_skill
