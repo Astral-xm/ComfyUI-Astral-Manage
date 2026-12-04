@@ -27,7 +27,7 @@ import {
 } from "./astral_shortcuts.js";
 
 const STYLE_URL =
-  "/extensions/ComfyUI-Astral-Manage/asset_manager.css?v=20261130-head-spacing";
+  "/extensions/ComfyUI-Astral-Manage/asset_manager.css?v=20261204-viewer-nav";
 const PROMPT_PAGE_SIZE = 60;
 const ASSET_PAGE_SIZE = 60;
 const LORA_PAGE_SIZE = 40;
@@ -1724,7 +1724,10 @@ class AssetBrowser {
     body.append(title, path, meta);
     preview.append(media, body);
     preview.addEventListener("click", () => {
-      this.root.viewer.open(item);
+      this.root.viewer.open(item, {
+        items: this.items,
+        index: this.items.indexOf(item),
+      });
     });
 
     const selection = createElement("label", "astral-am-card-select");
@@ -1961,7 +1964,15 @@ class LegacyPromptBrowser {
     });
     const preview = createElement("button", "astral-am-button is-small", "Preview Asset");
     preview.type = "button";
-    preview.addEventListener("click", () => this.root.viewer.open(entry.asset));
+    preview.addEventListener("click", () => {
+      const assets = this.items
+        .map((item) => item.asset)
+        .filter((asset) => asset && asset.kind);
+      this.root.viewer.open(entry.asset, {
+        items: assets,
+        index: assets.indexOf(entry.asset),
+      });
+    });
     actions.append(copy, preview);
     footer.append(actions);
     card.append(header, prompt, footer);
@@ -11407,11 +11418,25 @@ class MediaViewer {
     const shell = createElement("div", "astral-am-viewer-shell");
     const header = createElement("header", "astral-am-viewer-header");
     const title = createElement("div", "astral-am-viewer-title");
+    const nav = createElement("div", "astral-am-viewer-nav");
+    const previous = createElement("button", "astral-am-icon-button", "‹");
+    previous.type = "button";
+    previous.title = "Previous asset";
+    previous.setAttribute("aria-label", previous.title);
+    previous.addEventListener("click", () => this.step(-1));
+    const counter = createElement("span", "astral-am-viewer-counter", "");
+    const next = createElement("button", "astral-am-icon-button", "›");
+    next.type = "button";
+    next.title = "Next asset";
+    next.setAttribute("aria-label", next.title);
+    next.addEventListener("click", () => this.step(1));
+    nav.append(previous, counter, next);
+    nav.hidden = true;
     const close = createElement("button", "astral-am-icon-button", "×");
     close.type = "button";
     close.title = "Close preview";
     close.addEventListener("click", () => dialog.close());
-    header.append(title, close);
+    header.append(title, nav, close);
 
     const body = createElement("div", "astral-am-viewer-body");
     const preview = createElement("div", "astral-am-viewer-preview");
@@ -11427,16 +11452,41 @@ class MediaViewer {
     dialog.addEventListener("close", () => {
       preview.replaceChildren();
     });
+    dialog.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const tag = String(event.target?.tagName || "").toUpperCase();
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+      event.preventDefault();
+      this.step(event.key === "ArrowLeft" ? -1 : 1);
+    });
 
     this.dialog = dialog;
     this.title = title;
     this.preview = preview;
     this.sidebar = sidebar;
+    this.nav = nav;
+    this.previousButton = previous;
+    this.nextButton = next;
+    this.counter = counter;
+    this.items = [];
+    this.index = -1;
   }
 
-  async open(asset) {
+  async open(asset, context = null) {
+    if (context && Array.isArray(context.items)) {
+      this.items = context.items;
+      const requested = Number.isFinite(context.index)
+        ? context.index
+        : this.items.indexOf(asset);
+      this.index = Math.min(Math.max(0, requested), this.items.length - 1);
+    } else if (!context) {
+      this.items = [];
+      this.index = -1;
+    }
     this.asset = asset;
     this.detail = null;
+    this.updateNavigation();
     this.title.replaceChildren(
       createElement("strong", "", asset.name),
       createElement("span", "", `${asset.root}/${asset.path}`),
@@ -11444,19 +11494,39 @@ class MediaViewer {
     this.preview.replaceChildren(createElement("div", "astral-am-loading", "Loading asset information..."));
     this.sidebar.replaceChildren();
     if (!this.dialog.open) this.dialog.showModal();
+    const token = (this.requestToken || 0) + 1;
+    this.requestToken = token;
     try {
-      this.detail = await fetchJson(
+      const detail = await fetchJson(
         `/assets-astral/assets/detail?${queryString({
           root: asset.root,
           path: asset.path,
         })}`,
       );
+      if (token !== this.requestToken) return;
+      this.detail = detail;
       this.render();
     } catch (error) {
+      if (token !== this.requestToken) return;
       this.preview.replaceChildren(
         createElement("div", "astral-am-error-box", `Read failed: ${error.message || error}`),
       );
     }
+  }
+
+  step(delta) {
+    const next = this.index + delta;
+    if (next < 0 || next >= this.items.length) return;
+    void this.open(this.items[next], { items: this.items, index: next });
+  }
+
+  updateNavigation() {
+    const total = this.items.length;
+    const current = this.index;
+    this.nav.hidden = total <= 1 || current < 0;
+    this.counter.textContent = total && current >= 0 ? `${current + 1} / ${total}` : "";
+    this.previousButton.disabled = current <= 0;
+    this.nextButton.disabled = current < 0 || current >= total - 1;
   }
 
   render() {
@@ -11464,6 +11534,7 @@ class MediaViewer {
     const asset = detail?.asset || this.asset;
     if (!asset) return;
     const source = assetMediaUrl(asset, false);
+    let mediaElement = null;
     if (asset.kind === "video") {
       const video = createElement("video", "astral-am-preview-media");
       video.src = source;
@@ -11472,18 +11543,32 @@ class MediaViewer {
       video.loop = true;
       video.playsInline = true;
       this.preview.replaceChildren(video);
+      mediaElement = video;
     } else if (asset.kind === "audio") {
       const audio = createElement("audio", "astral-am-preview-audio");
       audio.src = source;
       audio.controls = true;
       audio.preload = "metadata";
       this.preview.replaceChildren(audio);
+      mediaElement = audio;
     } else {
       const image = createElement("img", "astral-am-preview-media");
       image.src = source;
       image.alt = asset.name;
       this.preview.replaceChildren(image);
+      mediaElement = image;
     }
+
+    const properties = detail?.properties || {};
+    const width = Number(properties.width) || 0;
+    const height = Number(properties.height) || 0;
+    const resolutionRow =
+      asset.kind === "image" || asset.kind === "video"
+        ? this.createDefinition(
+            "Resolution",
+            width > 0 && height > 0 ? `${width} × ${height}` : "",
+          )
+        : null;
 
     const info = createElement("section", "astral-am-view-section");
     info.append(
@@ -11493,6 +11578,30 @@ class MediaViewer {
       this.createDefinition("Modified", formatDate(asset.modified)),
       this.createDefinition("Format", asset.mime || detail?.properties?.format || "Unknown"),
     );
+    if (resolutionRow) {
+      info.append(resolutionRow);
+      if (!width || !height) {
+        const strong = resolutionRow.querySelector("strong");
+        const applyResolution = (mediaWidth, mediaHeight) => {
+          const w = Number(mediaWidth);
+          const h = Number(mediaHeight);
+          if (w > 0 && h > 0 && strong) strong.textContent = `${w} × ${h}`;
+        };
+        if (asset.kind === "image") {
+          mediaElement.addEventListener(
+            "load",
+            () => applyResolution(mediaElement.naturalWidth, mediaElement.naturalHeight),
+            { once: true },
+          );
+        } else {
+          mediaElement.addEventListener(
+            "loadedmetadata",
+            () => applyResolution(mediaElement.videoWidth, mediaElement.videoHeight),
+            { once: true },
+          );
+        }
+      }
+    }
 
     const promptSection = createElement("section", "astral-am-view-section");
     const promptHeader = createElement("div", "astral-am-section-header");

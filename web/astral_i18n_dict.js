@@ -208,6 +208,8 @@ export const EN_TO_ZH = Object.freeze({
   "Random Mix": "随机组合",
   "Refreshing": "刷新中",
   "Resolution": "分辨率",
+  "Previous asset": "上一个素材",
+  "Next asset": "下一个素材",
   "Select All": "全选",
   "Sending...": "正在发送...",
   "Skill file": "Skill 文件",

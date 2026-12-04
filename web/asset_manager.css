@@ -426,6 +426,27 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+.astral-am-icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
+}
+
+.astral-am-viewer-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.astral-am-viewer-counter {
+  min-width: 48px;
+  color: #93a3b5;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .astral-am-tabs {
   display: flex;
   flex-wrap: wrap;
