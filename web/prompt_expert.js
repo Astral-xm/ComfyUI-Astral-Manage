@@ -15,10 +15,11 @@ import {
   parseMediaInput,
 } from "./media_inputs.js";
 import { nextPromptExpertSize } from "./prompt_expert_size.js?v=20261127-2";
+import { applyPromptProcessorPassThrough } from "./prompt_expert_passthrough.js?v=20261203-1";
 
 const NODE_TYPE = "Prompt Processor";
 const STYLE_URL =
-  "/extensions/ComfyUI-Astral-Manage/prompt_expert.css?v=20261127-2";
+  "/extensions/ComfyUI-Astral-Manage/prompt_expert.css?v=20261203-chat-scroll";
 const CONTROL_WIDGET = "astral_prompt_expert_controls";
 const CONTROL_MIN_WIDTH = 260;
 const CONTROL_HEIGHT_MARGIN = 2;
@@ -825,6 +826,11 @@ function setupPromptExpert(node) {
   const chatSection = createSection("chat", "Conversation");
   const portNote = createElement("p", "astral-pe-note");
   const messages = createElement("div", "astral-pe-messages");
+  // Keep wheel/pointer gestures inside the scroll area so the canvas does not
+  // zoom or start a node drag while the user scrolls the chat.
+  const keepScrollInside = (event) => event.stopPropagation();
+  messages.addEventListener("wheel", keepScrollInside, { passive: true });
+  messages.addEventListener("pointerdown", keepScrollInside);
   const input = createElement("textarea", "astral-pe-input astral-pe-textarea");
   input.rows = 3;
   input.placeholder = ui("Type a message...");
@@ -1406,20 +1412,13 @@ function setupPromptExpert(node) {
 
   const skillLinked = () => portLinked(TEXT_PORTS.skill);
   const multiTurnOn = () => booleanValue(widgets.multi_turn?.value);
-  const chatReady = () => skillLinked() && multiTurnOn();
+  const chatReady = () => multiTurnOn();
 
   const syncPortState = () => {
     const linkedPrompt = portLinked(TEXT_PORTS.userPrompt);
     const ready = chatReady();
     input.disabled = !ready || linkedPrompt;
     send.disabled = !ready || state.sending;
-    if (!skillLinked()) {
-      input.placeholder = ui("Connect a Skill loader first.");
-      portNote.textContent = ui(
-        "Connect a Skill loader to the skill input to start chatting.",
-      );
-      return;
-    }
     if (!multiTurnOn()) {
       input.placeholder = ui("Enable Multi-turn to chat.");
       portNote.textContent = ui("Enable Multi-turn to start chatting.");
@@ -1430,7 +1429,9 @@ function setupPromptExpert(node) {
       : ui("Type a message...");
     portNote.textContent = linkedPrompt
       ? ui("Messages come from the linked user prompt input.")
-      : ui("System prompt and Skill come from the input ports.");
+      : skillLinked()
+        ? ui("System prompt and Skill come from the input ports.")
+        : ui("Skill is optional; connect a loader to add Skill instructions.");
     fitControlHeight();
   };
 
@@ -2002,6 +2003,26 @@ function installLanguageListener() {
   }
 }
 
+function installPromptProcessorPassThrough() {
+  if (typeof app?.graphToPrompt !== "function") return false;
+  if (app.__astralPromptExpertPassThrough) return true;
+  const original = app.graphToPrompt.bind(app);
+  app.graphToPrompt = async function astralGraphToPromptWithPassThrough(...args) {
+    const result = await original(...args);
+    try {
+      applyPromptProcessorPassThrough(result?.workflow, result?.output);
+    } catch (error) {
+      console.warn(
+        "[Astral]Failed to pass the user prompt through a skipped Prompt Processor",
+        error,
+      );
+    }
+    return result;
+  };
+  app.__astralPromptExpertPassThrough = true;
+  return true;
+}
+
 app.registerExtension({
   name: "ComfyUI-Astral-Manage.PromptExpert",
   async beforeRegisterNodeDef(nodeType, nodeData) {
@@ -2016,10 +2037,12 @@ app.registerExtension({
   setup() {
     ensureStyles();
     installLanguageListener();
+    installPromptProcessorPassThrough();
     retryInstalledPromptExpertNodes();
     window.setTimeout(retryInstalledPromptExpertNodes, 50);
     window.setTimeout(retryInstalledPromptExpertNodes, 250);
     window.setTimeout(retryInstalledPromptExpertNodes, 1000);
+    window.setTimeout(installPromptProcessorPassThrough, 150);
   },
   nodeCreated(node) {
     if (isExpertNode(node)) retryPromptExpertSetup(node);

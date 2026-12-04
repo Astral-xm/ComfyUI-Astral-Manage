@@ -671,12 +671,6 @@ class AstralPromptExpert:
     system_text = _text(system_prompt)
     skill_text, skill_key = resolve_skill_input(skill)
     multi_turn_on = _prompt_processor_enabled(multi_turn)
-    if not skill_text:
-      raise ValueError(
-        "Connect a Skill loader to the skill input before chatting"
-      )
-    if not multi_turn_on:
-      raise ValueError("Enable multi-turn to use Prompt Processor")
 
     attachments = build_prompt_processor_attachments(
       image,

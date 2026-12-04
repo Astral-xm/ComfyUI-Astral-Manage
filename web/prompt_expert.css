@@ -277,6 +277,8 @@
   gap: 4px;
   max-height: 260px;
   overflow-y: auto;
+  pointer-events: auto;
+  cursor: default;
   padding-right: 2px;
 }
 
@@ -375,11 +377,37 @@
   gap: 8px;
   flex: 1 1 auto;
   min-height: 160px;
+  max-height: 320px;
   padding: 6px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  cursor: default;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #52697c #14171b;
   background: #14171b;
   border: 1px solid #2f3740;
   border-radius: 6px;
+}
+
+.astral-pe-messages::-webkit-scrollbar {
+  width: 10px;
+}
+
+.astral-pe-messages::-webkit-scrollbar-track {
+  background: #14171b;
+  border-radius: 5px;
+}
+
+.astral-pe-messages::-webkit-scrollbar-thumb {
+  border: 2px solid #14171b;
+  border-radius: 5px;
+  background: #52697c;
+}
+
+.astral-pe-messages::-webkit-scrollbar-thumb:hover {
+  background: #668095;
 }
 
 .astral-pe-empty {
@@ -526,5 +554,6 @@
 
   .astral-pe-messages {
     min-height: 120px;
+    max-height: 240px;
   }
 }
