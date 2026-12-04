@@ -1,9 +1,4 @@
 import { app } from "../../scripts/app.js";
-import {
-  registerLocalizationRoot,
-  translateUiText,
-  unregisterLocalizationRoot,
-} from "./astral_i18n.js";
 
 const NODE_TYPE = "Prompt Skill Loader";
 const STYLE_URL =
@@ -11,10 +6,6 @@ const STYLE_URL =
 const CONTROL_WIDGET = "astral_prompt_skill_loader_controls";
 const MAX_SKILL_BYTES = 4 * 1024 * 1024;
 const installs = new Set();
-
-function ui(english) {
-  return translateUiText(english);
-}
 
 function client() {
   return globalThis.app || app;
@@ -94,9 +85,9 @@ function setupSkillLoader(node) {
 
   const root = createElement("div", "astral-sl");
   const actions = createElement("div", "astral-sl-actions");
-  const load = createElement("button", "astral-sl-button", ui("Load Skill file"));
+  const load = createElement("button", "astral-sl-button", "Load Skill file");
   load.type = "button";
-  const clear = createElement("button", "astral-sl-button", ui("Clear file"));
+  const clear = createElement("button", "astral-sl-button", "Clear file");
   clear.type = "button";
   actions.append(load, clear);
   const status = createElement("span", "astral-sl-status");
@@ -114,7 +105,7 @@ function setupSkillLoader(node) {
     const inlineName = String(widgets.inlineName?.value || "").trim();
     const inlineContent = String(widgets.inlineContent?.value || "");
     if (inlineName || inlineContent) {
-      setStatus(inlineName || ui("Skill file"), "success");
+      setStatus(inlineName || "Skill file", "success");
       return;
     }
     const pinned = String(widgets.skillPath?.value || "").trim();
@@ -123,7 +114,7 @@ function setupSkillLoader(node) {
       return;
     }
     const selected = String(widgets.skill?.value || "").trim();
-    setStatus(selected && selected !== "Auto (none)" ? selected : ui("No Skill loaded."));
+    setStatus(selected && selected !== "Auto (none)" ? selected : "No Skill loaded.");
   };
 
   load.addEventListener("click", () => fileInput.click());
@@ -138,11 +129,11 @@ function setupSkillLoader(node) {
     fileInput.value = "";
     if (!file) return;
     if (!/\.(md|txt)$/i.test(file.name)) {
-      setStatus(ui("Choose a .md or .txt file."), "error");
+      setStatus("Choose a .md or .txt file.", "error");
       return;
     }
     if (file.size > MAX_SKILL_BYTES) {
-      setStatus(ui("Skill file must be 4 MB or smaller."), "error");
+      setStatus("Skill file must be 4 MB or smaller.", "error");
       return;
     }
     try {
@@ -152,7 +143,7 @@ function setupSkillLoader(node) {
       syncWidget(node, widgets.skillPath, "");
       refreshStatus();
     } catch (error) {
-      setStatus(`${ui("Failed to read file")}: ${error.message || error}`, "error");
+      setStatus(`${"Failed to read file"}: ${error.message || error}`, "error");
     }
   });
 
@@ -224,12 +215,10 @@ function setupSkillLoader(node) {
     if (node.onDrawForeground === wrappedDraw) {
       node.onDrawForeground = originalDraw;
     }
-    unregisterLocalizationRoot(root);
     installs.delete(node);
     return originalRemoved?.apply(this, arguments);
   };
 
-  registerLocalizationRoot(root);
   refreshStatus();
   const width = Math.max(320, Number(node.size?.[0]) || 0);
   const height = Math.max(90, Number(node.computeSize?.()[1]) || 0);

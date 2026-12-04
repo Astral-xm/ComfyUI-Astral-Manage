@@ -17,7 +17,7 @@ let lastAstralContextMenuAt = 0;
 let loraInfoDialogPromise = null;
 let activeTriggerEditor = null;
 let pendingCursorRestoreCanvas = null;
-const INFO_STYLE_URL = "/extensions/ComfyUI-Astral-Manage/asset_management.css";
+const INFO_STYLE_URL = "/extensions/ComfyUI-Astral-Manage/multi_lora_loader.css";
 
 window.addEventListener(
   "contextmenu",

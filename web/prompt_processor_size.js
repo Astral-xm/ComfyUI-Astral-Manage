@@ -3,7 +3,7 @@ function positive(value, fallback) {
   return Number.isFinite(number) && number > 0 ? number : fallback;
 }
 
-export function nextPromptExpertSize({
+export function nextPromptProcessorSize({
   content = 0,
   user = null,
   minimumWidth = 420,

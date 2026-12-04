@@ -33,8 +33,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 py-modules = [
-  "nodes",
-  "prompt_expert",
+  "multi_lora_loader",
+  "string_mode_selector",
+  "system_prompt",
+  "prompt_processor",
   "prompt_skill_loader",
   "routes",
   "asset_library",

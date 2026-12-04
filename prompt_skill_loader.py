@@ -20,7 +20,7 @@ def _records() -> list[dict[str, Any]]:
 
   records: list[dict[str, Any]] = []
   # Only this pack's own skills are offered in the dropdown; other folders are
-  # loaded explicitly through the file button or the asset manager.
+  # loaded explicitly through the file button or the manager frontend.
   for skill in discover_skills(PACKAGE_SKILLS_DIR):
     relative_directory = str(skill.get("relativeDirectory") or "").strip("/")
     file_name = str(skill.get("fileName") or "").strip()
@@ -105,7 +105,7 @@ class AstralPromptSkillLoader:
           "STRING",
           {
             "default": "",
-            "tooltip": "Absolute Skill file pinned by the asset manager.",
+            "tooltip": "Absolute Skill file pinned by the frontend.",
           },
         ),
         "inline_name": (

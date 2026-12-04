@@ -13,7 +13,7 @@ ComfyUI 节点合集（精简版），包含 `Multi-LoRA Loader`、`String Mode 
 
 | 模块 | 节点分类 | 功能 |
 | --- | --- | --- |
-| `Multi-LoRA Loader` | `AssetManagement` | 多 LoRA 堆叠加载，每个 LoRA 最多附带 6 个触发词 |
+| `Multi-LoRA Loader` | `Astral/LoRA` | 多 LoRA 堆叠加载，每个 LoRA 最多附带 6 个触发词 |
 | `String Mode Selector` | `Astral/Utilities` | 单选模式提示词并输出字符串 |
 | `SetGroup` / `GetGroup` | `Astral/Set & Get` | 用分组保存和读取中间值 |
 | `System Prompt` | `Astral/Prompt` | 将已保存的系统提示词模板放到画布并输出 `STRING` |
@@ -242,20 +242,20 @@ GET  /assets-astral/loras/info
 GET  /assets-astral/loras/thumbnail
 GET  /assets-astral/thumbnails/proxy
 GET  /assets-astral/local-llm/models
-POST /assets-astral/prompt-expert/models
+POST /assets-astral/prompt-processor/models
 ```
 
 ### UI language
 
-The node definitions use English as their source language. The Chinese
-translation is applied only when ComfyUI's language setting (`Comfy.Locale`)
-starts with `zh`; node names and tooltips come from `locales/zh/nodeDefs.json`,
-and node panel strings from `web/astral_i18n_dict.js`.
+The node definitions use English as their source language. Chinese node names,
+descriptions, input labels and combo options come from
+`locales/zh/nodeDefs.json` through ComfyUI's native translation; canvas panel
+text is left to DD-Translation. The lite build does not ship its own dictionary.
 
 ### API host policy
 
-`POST /assets-astral/prompt-expert/models` forwards the base URL and key typed in
-the Prompt Processor node to that address; upstream failures are reported by
+`POST /assets-astral/prompt-processor/models` forwards the base URL and key typed
+in the Prompt Processor node to that address; upstream failures are reported by
 HTTP status only, and redirects are not followed.
 
 Operators can pin the allowed API hosts with the
