@@ -643,7 +643,6 @@ function setupPromptProcessor(node) {
     ) ||
     String(widgets.chat_history?.value || "").trim() !==
       '{"version":1,"skill":"","messages":[]}';
-  storeSections(node, state.sections);
 
   const root = createElement("div", "astral-pe");
   state.root = root;
@@ -876,6 +875,12 @@ function setupPromptProcessor(node) {
       section.body.hidden = !open;
       section.chevron.textContent = open ? "▾" : "▸";
     }
+  };
+
+  state.restoreSections = () => {
+    if (node.__astralPromptProcessor !== state) return;
+    state.sections = readSections(node);
+    applySections();
   };
 
   const toggleSection = (key) => {
@@ -1841,8 +1846,7 @@ function setupPromptProcessor(node) {
   const wrappedConfigure = function () {
     const result = originalConfigure?.apply(this, arguments);
     window.setTimeout(() => {
-      state.sections = readSections(node);
-      applySections();
+      state.restoreSections?.();
       syncControlsFromWidgets();
       syncCatalogSelects();
       syncPortState();
@@ -1882,7 +1886,9 @@ function setupPromptProcessor(node) {
   };
 
   localizeRoot(root);
-  applySections();
+  state.restoreSections?.();
+  window.setTimeout(() => state.restoreSections?.(), 0);
+  window.setTimeout(() => state.restoreSections?.(), 250);
   syncControlsFromWidgets();
   syncPortState();
   renderSessions();
@@ -1956,7 +1962,7 @@ function retryPromptProcessorSetup(node) {
   }
 }
 
-function retryInstalledPromptpromptProcessorNodes() {
+function retryInstalledPromptProcessorNodes() {
   for (const node of promptProcessorNodes()) {
     if (isPromptProcessorNode(node) && !installs.has(node)) setupPromptProcessor(node);
   }
@@ -1996,21 +2002,26 @@ app.registerExtension({
   setup() {
     ensureStyles();
     installPromptProcessorPassThrough();
-    retryInstalledPromptpromptProcessorNodes();
-    window.setTimeout(retryInstalledPromptpromptProcessorNodes, 50);
-    window.setTimeout(retryInstalledPromptpromptProcessorNodes, 250);
-    window.setTimeout(retryInstalledPromptpromptProcessorNodes, 1000);
+    retryInstalledPromptProcessorNodes();
+    window.setTimeout(retryInstalledPromptProcessorNodes, 50);
+    window.setTimeout(retryInstalledPromptProcessorNodes, 250);
+    window.setTimeout(retryInstalledPromptProcessorNodes, 1000);
     window.setTimeout(installPromptProcessorPassThrough, 150);
   },
   nodeCreated(node) {
     if (isPromptProcessorNode(node)) retryPromptProcessorSetup(node);
   },
   loadedGraphNode(node) {
-    if (isPromptProcessorNode(node)) retryPromptProcessorSetup(node);
+    if (!isPromptProcessorNode(node)) return;
+    retryPromptProcessorSetup(node);
+    node.__astralPromptProcessor?.restoreSections?.();
   },
   afterConfigureGraph() {
-    retryInstalledPromptpromptProcessorNodes();
-    window.setTimeout(retryInstalledPromptpromptProcessorNodes, 0);
+    retryInstalledPromptProcessorNodes();
+    for (const node of promptProcessorNodes()) {
+      node.__astralPromptProcessor?.restoreSections?.();
+    }
+    window.setTimeout(retryInstalledPromptProcessorNodes, 0);
   },
 });
 
