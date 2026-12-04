@@ -56,7 +56,7 @@ def collect_trigger_words(inputs: dict[str, Any]) -> str:
 
 
 class AstralAssetLoraLoader:
-  NAME = "LoRA Stack Loader"
+  NAME = "Multi-LoRA Loader"
   CATEGORY = "AssetManagement"
   DESCRIPTION = (
     "Loads multiple LoRAs and outputs selected trigger words separated by commas, "
@@ -534,13 +534,13 @@ def build_prompt_processor_attachments(
 
 
 NODE_CLASS_MAPPINGS = {
-  "LoRA Stack Loader": AstralAssetLoraLoader,
+  "Multi-LoRA Loader": AstralAssetLoraLoader,
   "String Mode Selector": AstralStringModeSelector,
   "System Prompt": AstralPrompt,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-  "LoRA Stack Loader": AstralAssetLoraLoader.NAME,
+  "Multi-LoRA Loader": AstralAssetLoraLoader.NAME,
   "String Mode Selector": AstralStringModeSelector.NAME,
   "System Prompt": AstralPrompt.NAME,
 }

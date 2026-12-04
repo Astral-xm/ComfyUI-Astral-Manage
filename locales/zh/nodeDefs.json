@@ -1,6 +1,6 @@
 {
-  "LoRA Stack Loader": {
-    "display_name": "LoRA 堆栈加载器",
+  "Multi-LoRA Loader": {
+    "display_name": "多 LoRA 加载器",
     "description": "加载多个 LoRA，并以逗号分隔输出所选触发词，末尾保留逗号。",
     "inputs": {
       "model": {

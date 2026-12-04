@@ -12,4 +12,4 @@
 #   ffmpeg  (video frame extraction for chat attachments, must be on PATH)
 #
 # Optional node packs:
-#   rgthree-comfy                  (dialog and menu styling for LoRA Stack Loader)
+#   rgthree-comfy                  (dialog and menu styling for Multi-LoRA Loader)
