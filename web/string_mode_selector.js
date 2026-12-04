@@ -449,6 +449,7 @@ export function stabilizeStringModeSelector(node) {
     ensureStringOutput(node);
     const selectedString = syncSelectedString(node);
     syncModeToggleWidgets(node);
+    node._astralStringModeCount = getModeCount(node);
     resizeForModes(node);
     node.graph?.setDirtyCanvas?.(true, true);
     return {
@@ -486,6 +487,7 @@ export function selectMode(node, modeIndex) {
   node.properties[ACTIVE_MODE_PROPERTY] = target;
   syncSelectedString(node);
   syncModeToggleWidgets(node);
+  node._astralStringModeCount = getModeCount(node);
   resizeForModes(node);
   node.graph?.setDirtyCanvas?.(true, true);
   return true;
@@ -563,6 +565,18 @@ function addStringModeSelectorMethods(nodeType) {
     return originalOnResize?.apply(this, arguments);
   };
 
+  const originalOnDrawForeground = nodeType.prototype.onDrawForeground;
+  nodeType.prototype.onDrawForeground = function (ctx) {
+    const result = originalOnDrawForeground?.apply(this, arguments);
+    if (!this._astralStringModeStabilizing) {
+      const count = getModeCount(this);
+      if (this._astralStringModeCount !== count && !this._astralStringModeTimer) {
+        scheduleStabilize(this, 0);
+      }
+    }
+    return result;
+  };
+
   const originalOnPropertyChanged = nodeType.prototype.onPropertyChanged;
   nodeType.prototype.onPropertyChanged = function (property, value, previous) {
     const result = originalOnPropertyChanged?.apply(this, arguments);
@@ -573,6 +587,7 @@ function addStringModeSelectorMethods(nodeType) {
       ensureModeProperties(this);
       syncSelectedString(this);
       syncModeToggleWidgets(this);
+      this._astralStringModeCount = getModeCount(this);
       resizeForModes(this);
       refreshLegacyPropertiesPanel(this);
     } else if (property === ACTIVE_MODE_PROPERTY) {
