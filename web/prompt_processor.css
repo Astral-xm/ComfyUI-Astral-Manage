@@ -17,7 +17,7 @@
   container-type: inline-size;
 }
 
-.astral-pe-widget-shell {
+.astral-pp-widget-shell {
   background: transparent !important;
   pointer-events: none !important;
 }
@@ -35,20 +35,20 @@
   display: none !important;
 }
 
-.astral-pe-header {
+.astral-pp-header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
 }
 
-.astral-pe-heading {
+.astral-pp-heading {
   color: #f3f6fa;
   font-size: 12px;
   white-space: nowrap;
 }
 
-.astral-pe-hint {
+.astral-pp-hint {
   overflow: hidden;
   color: #94a3b8;
   font-size: 10px;
@@ -56,7 +56,7 @@
   white-space: nowrap;
 }
 
-.astral-pe-icon-button {
+.astral-pp-icon-button {
   min-width: 22px;
   height: 20px;
   padding: 0 5px;
@@ -68,12 +68,12 @@
   font: inherit;
 }
 
-.astral-pe-icon-button:hover {
+.astral-pp-icon-button:hover {
   color: #f8fafc;
   border-color: #64748b;
 }
 
-.astral-pe-field {
+.astral-pp-field {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
@@ -81,7 +81,7 @@
   min-width: 0;
 }
 
-.astral-pe-field-label {
+.astral-pp-field-label {
   overflow: hidden;
   color: #9fb0c3;
   font-size: 10px;
@@ -89,8 +89,8 @@
   white-space: nowrap;
 }
 
-.astral-pe-input,
-.astral-pe-select {
+.astral-pp-input,
+.astral-pp-select {
   width: 100%;
   min-width: 0;
   height: 23px;
@@ -102,54 +102,54 @@
   font: inherit;
 }
 
-.astral-pe-input:focus,
-.astral-pe-select:focus,
-.astral-pe-textarea:focus {
+.astral-pp-input:focus,
+.astral-pp-select:focus,
+.astral-pp-textarea:focus {
   border-color: #7c93aa;
   outline: none;
 }
 
-.astral-pe-textarea {
+.astral-pp-textarea {
   height: auto;
   min-height: 72px;
   padding: 4px 6px;
   resize: vertical;
 }
 
-.astral-pe-row {
+.astral-pp-row {
   display: flex;
   gap: 4px;
 }
 
-.astral-pe-row .astral-pe-input {
+.astral-pp-row .astral-pp-input {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.astral-pe-row .astral-pe-button {
+.astral-pp-row .astral-pp-button {
   flex: 0 0 auto;
   min-width: 76px;
   white-space: nowrap;
 }
 
-.astral-pe-grid {
+.astral-pp-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 5px 6px;
 }
 
-.astral-pe-grid .astral-pe-field {
+.astral-pp-grid .astral-pp-field {
   min-width: 0;
 }
 
-.astral-pe-section {
+.astral-pp-section {
   color: #dbe4ee;
   background: #262b31;
   border: 1px solid #3a444f;
   border-radius: 6px;
 }
 
-.astral-pe-section-head {
+.astral-pp-section-head {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -164,23 +164,23 @@
   text-align: left;
 }
 
-.astral-pe-section-head:hover {
+.astral-pp-section-head:hover {
   background: #2d343b;
 }
 
-.astral-pe-chevron {
+.astral-pp-chevron {
   width: 9px;
   color: #94a3b8;
   font-size: 9px;
 }
 
-.astral-pe-section-title {
+.astral-pp-section-title {
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.astral-pe-section-note {
+.astral-pp-section-note {
   overflow: hidden;
   color: #7f8b99;
   font-size: 10px;
@@ -188,7 +188,7 @@
   white-space: nowrap;
 }
 
-.astral-pe-section-body {
+.astral-pp-section-body {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -196,25 +196,25 @@
   border-top: 1px solid #343c45;
 }
 
-.astral-pe-section[data-section="chat"] {
+.astral-pp-section[data-section="chat"] {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
 }
 
-.astral-pe-section[data-section="chat"] > .astral-pe-section-body {
+.astral-pp-section[data-section="chat"] > .astral-pp-section-body {
   flex: 1 1 auto;
   min-height: 0;
 }
 
-.astral-pe-note {
+.astral-pp-note {
   margin: 0;
   color: #7f8b99;
   font-size: 10px;
 }
 
-.astral-pe-check {
+.astral-pp-check {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -225,13 +225,13 @@
   white-space: nowrap;
 }
 
-.astral-pe-check input {
+.astral-pp-check input {
   width: 13px;
   height: 13px;
   margin: 0;
 }
 
-.astral-pe-chat {
+.astral-pp-chat {
   display: flex;
   flex: 1 1 auto;
   align-items: stretch;
@@ -239,7 +239,7 @@
   min-height: 0;
 }
 
-.astral-pe-sessions {
+.astral-pp-sessions {
   display: flex;
   flex: 0 0 132px;
   flex-direction: column;
@@ -247,13 +247,13 @@
   width: 132px;
 }
 
-.astral-pe-session-actions {
+.astral-pp-session-actions {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.astral-pe-session-button {
+.astral-pp-session-button {
   height: 22px;
   padding: 0 6px;
   color: #dbe4ee;
@@ -265,13 +265,13 @@
   font-size: 11px;
 }
 
-.astral-pe-session-button.is-danger {
+.astral-pp-session-button.is-danger {
   color: #fca5a5;
   background: #3a2424;
   border-color: #7f3b3b;
 }
 
-.astral-pe-session-list {
+.astral-pp-session-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -282,7 +282,7 @@
   padding-right: 2px;
 }
 
-.astral-pe-session {
+.astral-pp-session {
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -297,19 +297,19 @@
   text-align: left;
 }
 
-.astral-pe-session.is-active {
+.astral-pp-session.is-active {
   background: #22303c;
   border-color: #4d82aa;
 }
 
-.astral-pe-session-title {
+.astral-pp-session-title {
   overflow: hidden;
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.astral-pe-session-rename {
+.astral-pp-session-rename {
   width: 100%;
   height: 20px;
   padding: 0 4px;
@@ -322,12 +322,12 @@
   font-size: 11px;
 }
 
-.astral-pe-session-count {
+.astral-pp-session-count {
   color: #7f8b99;
   font-size: 9px;
 }
 
-.astral-pe-chat-main {
+.astral-pp-chat-main {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -336,25 +336,25 @@
   min-height: 0;
 }
 
-.astral-pe-msg-head {
+.astral-pp-msg-head {
   display: flex;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
 }
 
-.astral-pe-msg-time {
+.astral-pp-msg-time {
   color: #6f7c8a;
   font-size: 9px;
 }
 
-.astral-pe-msg-actions {
+.astral-pp-msg-actions {
   display: flex;
   gap: 4px;
   margin-top: 2px;
 }
 
-.astral-pe-msg-action {
+.astral-pp-msg-action {
   height: 17px;
   padding: 0 5px;
   color: #9fb0c3;
@@ -366,12 +366,12 @@
   font-size: 9px;
 }
 
-.astral-pe-msg-action:hover {
+.astral-pp-msg-action:hover {
   color: #e5e7eb;
   border-color: #5b6b7a;
 }
 
-.astral-pe-messages {
+.astral-pp-messages {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -391,55 +391,55 @@
   border-radius: 6px;
 }
 
-.astral-pe-messages::-webkit-scrollbar {
+.astral-pp-messages::-webkit-scrollbar {
   width: 10px;
 }
 
-.astral-pe-messages::-webkit-scrollbar-track {
+.astral-pp-messages::-webkit-scrollbar-track {
   background: #14171b;
   border-radius: 5px;
 }
 
-.astral-pe-messages::-webkit-scrollbar-thumb {
+.astral-pp-messages::-webkit-scrollbar-thumb {
   border: 2px solid #14171b;
   border-radius: 5px;
   background: #52697c;
 }
 
-.astral-pe-messages::-webkit-scrollbar-thumb:hover {
+.astral-pp-messages::-webkit-scrollbar-thumb:hover {
   background: #668095;
 }
 
-.astral-pe-empty {
+.astral-pp-empty {
   color: #7f8b99;
   font-size: 11px;
   text-align: center;
 }
 
-.astral-pe-msg {
+.astral-pp-msg {
   display: flex;
   flex-direction: column;
   gap: 2px;
   max-width: 92%;
 }
 
-.astral-pe-msg.is-user {
+.astral-pp-msg.is-user {
   align-self: flex-end;
   align-items: flex-end;
 }
 
-.astral-pe-msg.is-assistant {
+.astral-pp-msg.is-assistant {
   align-self: flex-start;
 }
 
-.astral-pe-msg-role {
+.astral-pp-msg-role {
   color: #7d8a99;
   font-size: 9px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-.astral-pe-msg .astral-am-chat-message-content {
+.astral-pp-msg .astral-am-chat-message-content {
   padding: 5px 8px;
   border-radius: 8px;
   font-size: 11px;
@@ -448,42 +448,42 @@
   word-break: break-word;
 }
 
-.astral-pe-msg.is-user .astral-am-chat-message-content {
+.astral-pp-msg.is-user .astral-am-chat-message-content {
   color: #eaf4ff;
   background: #2f5d82;
   border-bottom-right-radius: 2px;
 }
 
-.astral-pe-msg.is-assistant .astral-am-chat-message-content {
+.astral-pp-msg.is-assistant .astral-am-chat-message-content {
   color: #dbe4ee;
   background: #262d35;
   border: 1px solid #343d47;
   border-bottom-left-radius: 2px;
 }
 
-.astral-pe-msg.is-pending {
+.astral-pp-msg.is-pending {
   opacity: 0.6;
 }
 
-.astral-pe-compose {
+.astral-pp-compose {
   display: flex;
   align-items: stretch;
   gap: 6px;
 }
 
-.astral-pe-compose .astral-pe-textarea {
+.astral-pp-compose .astral-pp-textarea {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.astral-pe-compose-actions {
+.astral-pp-compose-actions {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
   gap: 5px;
 }
 
-.astral-pe-button {
+.astral-pp-button {
   min-width: 60px;
   height: 23px;
   padding: 0 9px;
@@ -496,26 +496,26 @@
   white-space: nowrap;
 }
 
-.astral-pe-button:disabled {
+.astral-pp-button:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
-.astral-pe-button:hover {
+.astral-pp-button:hover {
   border-color: #64748b;
 }
 
-.astral-pe-button.is-primary {
+.astral-pp-button.is-primary {
   color: #f8fafc;
   background: #3b6f96;
   border-color: #4d82aa;
 }
 
-.astral-pe-button.is-primary:hover {
+.astral-pp-button.is-primary:hover {
   background: #4680ab;
 }
 
-.astral-pe-status {
+.astral-pp-status {
   display: none;
   padding: 3px 6px;
   border-radius: 5px;
@@ -523,36 +523,36 @@
   word-break: break-word;
 }
 
-.astral-pe-status.is-visible {
+.astral-pp-status.is-visible {
   display: block;
 }
 
-.astral-pe-status[data-kind="error"] {
+.astral-pp-status[data-kind="error"] {
   color: #fecaca;
   background: rgba(190, 40, 40, 0.24);
 }
 
-.astral-pe-status[data-kind="success"] {
+.astral-pp-status[data-kind="success"] {
   color: #bbf7d0;
   background: rgba(34, 120, 74, 0.22);
 }
 
-.astral-pe-status[data-kind="loading"] {
+.astral-pp-status[data-kind="loading"] {
   color: #cbd5e1;
   background: rgba(70, 90, 110, 0.3);
 }
 
 @container (max-width: 320px) {
-  .astral-pe-grid {
+  .astral-pp-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .astral-pe-sessions {
+  .astral-pp-sessions {
     flex-basis: 108px;
     width: 108px;
   }
 
-  .astral-pe-messages {
+  .astral-pp-messages {
     min-height: 120px;
     max-height: 240px;
   }

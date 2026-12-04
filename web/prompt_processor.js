@@ -1,11 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import {
-  registerLocalizationRoot,
-  translateUiText,
-  unregisterLocalizationRoot,
-} from "./astral_i18n.js";
-import {
   MEDIA_INPUT_LIMITS,
   MEDIA_INPUT_TYPES,
   desiredMediaInputCount,
@@ -13,14 +8,14 @@ import {
   mediaInputLabel,
   mediaInputName,
   parseMediaInput,
-} from "./media_inputs.js";
-import { nextPromptExpertSize } from "./prompt_expert_size.js?v=20261127-2";
-import { applyPromptProcessorPassThrough } from "./prompt_expert_passthrough.js?v=20261203-1";
+} from "./prompt_processor_media.js";
+import { nextPromptProcessorSize } from "./prompt_processor_size.js?v=20261204-reorg";
+import { applyPromptProcessorPassThrough } from "./prompt_processor_passthrough.js?v=20261204-reorg";
 
 const NODE_TYPE = "Prompt Processor";
 const STYLE_URL =
-  "/extensions/ComfyUI-Astral-Manage/prompt_expert.css?v=20261203-chat-scroll";
-const CONTROL_WIDGET = "astral_prompt_expert_controls";
+  "/extensions/ComfyUI-Astral-Manage/prompt_processor.css?v=20261204-reorg";
+const CONTROL_WIDGET = "astral_prompt_processor_controls";
 const CONTROL_MIN_WIDTH = 260;
 const CONTROL_HEIGHT_MARGIN = 2;
 const HISTORY_VERSION = 1;
@@ -77,12 +72,6 @@ const TEXT_PORTS = Object.freeze({
   skill: "skill",
   userPrompt: "user_prompt",
 });
-const COMBO_LABELS = Object.freeze({
-  mode: {
-    api: "API 模式",
-    local: "本地模式",
-  },
-});
 const HIDDEN_WIDGETS = [
   "prompt_text",
   "chat_history",
@@ -135,22 +124,17 @@ const REQUIRED_WIDGETS = [
 ];
 
 const installs = new Set();
-let languageHooked = false;
-
-function ui(english) {
-  return translateUiText(english);
-}
 
 function client() {
   return globalThis.app || app;
 }
 
-function isExpertNode(node) {
+function isPromptProcessorNode(node) {
   if (!node) return false;
   return node.type === NODE_TYPE || node.constructor?.comfyClass === NODE_TYPE;
 }
 
-function expertNodes() {
+function promptProcessorNodes() {
   const graph = client()?.graph;
   return Array.isArray(graph?._nodes) ? graph._nodes : [];
 }
@@ -168,15 +152,14 @@ function createElement(tag, className, text) {
 
 function markUserContent(element) {
   if (!element) return;
-  element.dataset.astralI18nSkip = "true";
   element.setAttribute("translate", "no");
   element.classList.add("notranslate");
 }
 
 function hideWidget(widget) {
-  if (!widget || widget.__astralPromptExpertHidden) return;
-  widget.__astralPromptExpertHidden = true;
-  widget.__astralPromptExpertOriginalComputeSize = widget.computeSize;
+  if (!widget || widget.__astralPromptProcessorHidden) return;
+  widget.__astralPromptProcessorHidden = true;
+  widget.__astralPromptProcessorOriginalComputeSize = widget.computeSize;
   widget.computeSize = () => [0, -4];
   widget.type = `converted-widget:${CONTROL_WIDGET}:${widget.name}`;
   widget.hidden = true;
@@ -218,36 +201,6 @@ function booleanValue(value) {
   return ["1", "true", "yes", "on"].includes(
     String(value ?? "").trim().toLowerCase(),
   );
-}
-
-function localeIsZh() {
-  try {
-    const value = app?.ui?.settings?.getSettingValue?.("Comfy.Locale");
-    if (typeof value === "string" && value) {
-      return value.toLowerCase().startsWith("zh");
-    }
-  } catch {
-    // Settings are not ready yet; fall back to the document language.
-  }
-  return String(document?.documentElement?.lang || "")
-    .toLowerCase()
-    .startsWith("zh");
-}
-
-function patchComboLabels(node) {
-  for (const widget of node.widgets || []) {
-    const labels = COMBO_LABELS[widget.name];
-    if (!labels || widget.__astralExpertComboLabels) continue;
-    widget.__astralExpertComboLabels = true;
-    const options = widget.options || (widget.options = {});
-    const previous = options.getOptionLabel;
-    options.getOptionLabel = function (value) {
-      if (localeIsZh() && Object.prototype.hasOwnProperty.call(labels, value)) {
-        return labels[value];
-      }
-      return previous ? previous(value) : String(value ?? "");
-    };
-  }
 }
 
 function parseHistory(raw) {
@@ -442,7 +395,9 @@ async function copyToClipboard(text) {
 }
 
 function readSections(node) {
-  const stored = node?.properties?.promptExpertSections;
+  const stored =
+    node?.properties?.promptProcessorSections ??
+    node?.properties?.promptExpertSections;
   const sections = {};
   for (const [key, fallback] of Object.entries(SECTION_DEFAULTS)) {
     const value = stored?.[key];
@@ -453,15 +408,15 @@ function readSections(node) {
 
 function storeSections(node, sections) {
   node.properties ||= {};
-  node.properties.promptExpertSections = { ...sections };
+  node.properties.promptProcessorSections = { ...sections };
 }
 
 function ensureStyles() {
-  if (document.querySelector("style[data-astral-prompt-expert]")) return;
+  if (document.querySelector("style[data-astral-prompt-processor]")) return;
   const link = document.createElement("link");
   link.rel = "stylesheet";
   link.href = STYLE_URL;
-  link.dataset.astralPromptExpert = "true";
+  link.dataset.astralPromptProcessor = "true";
   document.head.append(link);
 }
 
@@ -505,7 +460,7 @@ async function buildScopedPrompt(node) {
   const output = prompt?.output;
   const targetId = String(node.id);
   if (!output?.[targetId]) {
-    throw new Error(ui("The node is not part of the executable prompt."));
+    throw new Error("The node is not part of the executable prompt.");
   }
   const keep = new Set();
   const addWithAncestors = (nodeId) => {
@@ -627,9 +582,9 @@ function syncMediaInputs(node) {
   return changed;
 }
 
-function setupPromptExpert(node) {
+function setupPromptProcessor(node) {
   if (!node || installs.has(node)) return true;
-  if (!isExpertNode(node)) return false;
+  if (!isPromptProcessorNode(node)) return false;
   if (typeof node.addDOMWidget !== "function") return false;
   const widgets = {};
   for (const name of [...HIDDEN_WIDGETS, "mode", "multi_turn", "seed"]) {
@@ -640,10 +595,9 @@ function setupPromptExpert(node) {
   }
   installs.add(node);
   ensureStyles();
-  patchComboLabels(node);
   for (const name of HIDDEN_WIDGETS) hideWidget(widgets[name]);
 
-  const state = (node.__astralPromptExpert = {
+  const state = (node.__astralPromptProcessor = {
     root: null,
     domWidget: null,
     widgets,
@@ -676,40 +630,43 @@ function setupPromptExpert(node) {
       updatedAt: Date.now(),
     };
   state.restored =
-    Boolean(node.properties?.promptExpertSections) ||
+    Boolean(
+      node.properties?.promptProcessorSections ??
+        node.properties?.promptExpertSections,
+    ) ||
     String(widgets.chat_history?.value || "").trim() !==
       '{"version":1,"skill":"","messages":[]}';
   storeSections(node, state.sections);
 
   const root = createElement("div", "astral-pe");
   state.root = root;
-  const header = createElement("div", "astral-pe-header");
-  const heading = createElement("strong", "astral-pe-heading", "Prompt Processor");
-  const hint = createElement("span", "astral-pe-hint");
-  const refresh = createElement("button", "astral-pe-icon-button", "↻");
+  const header = createElement("div", "astral-pp-header");
+  const heading = createElement("strong", "astral-pp-heading", "Prompt Processor");
+  const hint = createElement("span", "astral-pp-hint");
+  const refresh = createElement("button", "astral-pp-icon-button", "↻");
   refresh.type = "button";
-  refresh.title = ui("Refresh local models");
+  refresh.title = "Refresh local models";
   refresh.setAttribute("aria-label", refresh.title);
   header.append(heading, hint, refresh);
 
   const apiSection = createSection("api", "API Configuration");
-  const profileSelect = createElement("select", "astral-pe-select");
+  const profileSelect = createElement("select", "astral-pp-select");
   const profileName = textInput("", "Profile name");
   const apiBase = textInput("", "https://api.example.com/v1");
   const apiKey = textInput("", "");
   apiKey.type = "password";
   const modelInput = textInput("", "Model name");
-  const modelListId = `astral-pe-models-${Math.random().toString(36).slice(2)}`;
+  const modelListId = `astral-pp-models-${Math.random().toString(36).slice(2)}`;
   modelInput.setAttribute("list", modelListId);
   const modelList = createElement("datalist");
   modelList.id = modelListId;
   const fetchModels = createElement(
     "button",
-    "astral-pe-button",
-    ui("Fetch models"),
+    "astral-pp-button",
+    "Fetch models",
   );
   fetchModels.type = "button";
-  const modelRow = createElement("div", "astral-pe-row");
+  const modelRow = createElement("div", "astral-pp-row");
   modelRow.append(modelInput, fetchModels);
   const apiTemperature = numberInput(0.7, { min: 0, max: 2, step: 0.01 });
   const apiMaxTokens = numberInput(2048, { min: 1, max: 128000, step: 1 });
@@ -718,9 +675,9 @@ function setupPromptExpert(node) {
   const apiPresencePenalty = numberInput(0, { min: -2, max: 2, step: 0.01 });
   const apiHistoryRounds = numberInput(12, { min: 1, max: 50, step: 1 });
   const makeSelect = (values) => {
-    const select = createElement("select", "astral-pe-select");
+    const select = createElement("select", "astral-pp-select");
     for (const value of values) {
-      const option = createElement("option", "", ui(value));
+      const option = createElement("option", "", value);
       option.value = value;
       select.append(option);
     }
@@ -728,7 +685,7 @@ function setupPromptExpert(node) {
   };
   const apiResponseFormat = makeSelect(["default", "text", "json_object"]);
   const apiReasoningEffort = makeSelect(["default", "low", "medium", "high"]);
-  const apiGrid = createElement("div", "astral-pe-grid");
+  const apiGrid = createElement("div", "astral-pp-grid");
   apiGrid.append(
     field("Top P", apiTopP),
     field("History rounds", apiHistoryRounds),
@@ -740,10 +697,8 @@ function setupPromptExpert(node) {
   apiSection.body.append(
     createElement(
       "p",
-      "astral-pe-note",
-      ui(
-        "Shared by text, image, and multimodal API modes; optional fields the endpoint rejects are dropped and retried.",
-      ),
+      "astral-pp-note",
+      "Shared by text, image, and multimodal API modes; optional fields the endpoint rejects are dropped and retried.",
     ),
     field("Profile", profileSelect),
     field("Name", profileName),
@@ -754,13 +709,13 @@ function setupPromptExpert(node) {
     field("Temperature", apiTemperature),
     field("Max tokens", apiMaxTokens),
     apiGrid,
-    createElement("p", "astral-pe-note", ui("The API key is saved with this workflow.")),
+    createElement("p", "astral-pp-note", "The API key is saved with this workflow."),
   );
 
   const llmSection = createSection("llm", "Local LLM Configuration");
-  const localModel = createElement("select", "astral-pe-select");
-  const localVision = createElement("select", "astral-pe-select");
-  const llmFields = createElement("div", "astral-pe-grid");
+  const localModel = createElement("select", "astral-pp-select");
+  const localVision = createElement("select", "astral-pp-select");
+  const llmFields = createElement("div", "astral-pp-grid");
   const llm = {};
   const addNumber = (key, label, widgetName, options, decimal = false) => {
     const control = numberInput(0, options);
@@ -771,9 +726,9 @@ function setupPromptExpert(node) {
     return control;
   };
   const addSelect = (key, label, widgetName, values) => {
-    const control = createElement("select", "astral-pe-select");
+    const control = createElement("select", "astral-pp-select");
     for (const value of values) {
-      const option = createElement("option", "", ui(value));
+      const option = createElement("option", "", value);
       option.value = value;
       control.append(option);
     }
@@ -787,8 +742,8 @@ function setupPromptExpert(node) {
     control.type = "checkbox";
     llm[key] = control;
     llm[key].__widgetName = widgetName;
-    const wrapper = createElement("label", "astral-pe-check");
-    wrapper.append(control, createElement("span", "astral-pe-check-label", ui(label)));
+    const wrapper = createElement("label", "astral-pp-check");
+    wrapper.append(control, createElement("span", "astral-pp-check-label", label));
     llmFields.append(wrapper);
     return control;
   };
@@ -824,45 +779,45 @@ function setupPromptExpert(node) {
   );
 
   const chatSection = createSection("chat", "Conversation");
-  const portNote = createElement("p", "astral-pe-note");
-  const messages = createElement("div", "astral-pe-messages");
+  const portNote = createElement("p", "astral-pp-note");
+  const messages = createElement("div", "astral-pp-messages");
   // Keep wheel/pointer gestures inside the scroll area so the canvas does not
   // zoom or start a node drag while the user scrolls the chat.
   const keepScrollInside = (event) => event.stopPropagation();
   messages.addEventListener("wheel", keepScrollInside, { passive: true });
   messages.addEventListener("pointerdown", keepScrollInside);
-  const input = createElement("textarea", "astral-pe-input astral-pe-textarea");
+  const input = createElement("textarea", "astral-pp-input astral-pp-textarea");
   input.rows = 3;
-  input.placeholder = ui("Type a message...");
-  const compose = createElement("div", "astral-pe-compose");
-  const actions = createElement("div", "astral-pe-compose-actions");
-  const send = createElement("button", "astral-pe-button is-primary", ui("Send"));
+  input.placeholder = "Type a message...";
+  const compose = createElement("div", "astral-pp-compose");
+  const actions = createElement("div", "astral-pp-compose-actions");
+  const send = createElement("button", "astral-pp-button is-primary", "Send");
   send.type = "button";
-  const clear = createElement("button", "astral-pe-button", ui("Clear"));
+  const clear = createElement("button", "astral-pp-button", "Clear");
   clear.type = "button";
   actions.append(send, clear);
   compose.append(input, actions);
-  const status = createElement("div", "astral-pe-status");
-  const sessions = createElement("div", "astral-pe-sessions");
-  const sessionActions = createElement("div", "astral-pe-session-actions");
+  const status = createElement("div", "astral-pp-status");
+  const sessions = createElement("div", "astral-pp-sessions");
+  const sessionActions = createElement("div", "astral-pp-session-actions");
   const newSession = createElement(
     "button",
-    "astral-pe-session-button",
-    ui("New chat"),
+    "astral-pp-session-button",
+    "New chat",
   );
   newSession.type = "button";
   const deleteSession = createElement(
     "button",
-    "astral-pe-session-button is-danger",
-    ui("Delete chat"),
+    "astral-pp-session-button is-danger",
+    "Delete chat",
   );
   deleteSession.type = "button";
   sessionActions.append(newSession, deleteSession);
-  const sessionList = createElement("div", "astral-pe-session-list");
+  const sessionList = createElement("div", "astral-pp-session-list");
   sessions.append(sessionActions, sessionList);
-  const chatMain = createElement("div", "astral-pe-chat-main");
+  const chatMain = createElement("div", "astral-pp-chat-main");
   chatMain.append(portNote, messages, compose, status);
-  const chatBody = createElement("div", "astral-pe-chat");
+  const chatBody = createElement("div", "astral-pp-chat");
   chatBody.append(sessions, chatMain);
   chatSection.body.append(chatBody);
 
@@ -955,7 +910,7 @@ function setupPromptExpert(node) {
         return;
       }
       state.domWidget.element?.parentElement?.classList.add(
-        "astral-pe-widget-shell",
+        "astral-pp-widget-shell",
       );
       const previousMinimum = Number(state.controlHeight) || 0;
       const measured = measurePanelMinimum();
@@ -978,11 +933,11 @@ function setupPromptExpert(node) {
           width !== currentWidth ||
           Math.abs(height - currentHeight) > 1
         ) {
-          node.__astralPromptExpertApplyingAutomaticSize = true;
+          node.__astralPromptProcessorApplyingAutomaticSize = true;
           try {
             node.setSize?.([width, height]);
           } finally {
-            node.__astralPromptExpertApplyingAutomaticSize = false;
+            node.__astralPromptProcessorApplyingAutomaticSize = false;
           }
         }
         return;
@@ -995,18 +950,18 @@ function setupPromptExpert(node) {
         Number(state.domWidget.computedHeight) || previousMinimum;
       const base = Math.max(40, currentHeight - allocated);
       const contentHeight = Math.max(base + measured, minimumHeight);
-      const [width, height] = nextPromptExpertSize({
+      const [width, height] = nextPromptProcessorSize({
         content: contentHeight,
         minimumWidth,
         currentWidth,
         force: true,
       });
       if (width !== currentWidth || Math.abs(height - currentHeight) > 1) {
-        node.__astralPromptExpertApplyingAutomaticSize = true;
+        node.__astralPromptProcessorApplyingAutomaticSize = true;
         try {
           node.setSize?.([width, height]);
         } finally {
-          node.__astralPromptExpertApplyingAutomaticSize = false;
+          node.__astralPromptProcessorApplyingAutomaticSize = false;
         }
       }
     });
@@ -1041,13 +996,13 @@ function setupPromptExpert(node) {
   };
 
   const startRenamingSession = (index, button, titleElement) => {
-    if (button.querySelector(".astral-pe-session-rename")) return;
+    if (button.querySelector(".astral-pp-session-rename")) return;
     const item = state.conversations.items[index];
     if (!item) return;
-    const input = createElement("input", "astral-pe-session-rename");
+    const input = createElement("input", "astral-pp-session-rename");
     input.type = "text";
     input.value = item.title || "";
-    input.placeholder = ui("New chat");
+    input.placeholder = "New chat";
     input.maxLength = 40;
     button.dataset.renaming = "true";
     titleElement.replaceWith(input);
@@ -1083,22 +1038,22 @@ function setupPromptExpert(node) {
     state.conversations.items.forEach((item, index) => {
       const button = createElement(
         "button",
-        `astral-pe-session${
+        `astral-pp-session${
           index === state.conversations.active ? " is-active" : ""
         }`,
       );
       button.type = "button";
       const titleElement = createElement(
         "span",
-        "astral-pe-session-title",
-        item.title || ui("New chat"),
+        "astral-pp-session-title",
+        item.title || "New chat",
       );
       button.append(
         titleElement,
         createElement(
           "span",
-          "astral-pe-session-count",
-          ui(`${item.messages.length} messages`),
+          "astral-pp-session-count",
+          `${item.messages.length} messages`,
         ),
       );
       button.addEventListener("click", () => {
@@ -1191,27 +1146,27 @@ function setupPromptExpert(node) {
     const items = state.conversation?.messages || [];
     if (!items.length) {
       messages.append(
-        createElement("div", "astral-pe-empty", ui("No messages yet.")),
+        createElement("div", "astral-pp-empty", "No messages yet."),
       );
       return;
     }
     for (const message of items) {
       const bubble = createElement(
         "div",
-        `astral-pe-msg is-${message.role === "user" ? "user" : "assistant"}${
+        `astral-pp-msg is-${message.role === "user" ? "user" : "assistant"}${
           message.pending ? " is-pending" : ""
         }`,
       );
-      const head = createElement("div", "astral-pe-msg-head");
+      const head = createElement("div", "astral-pp-msg-head");
       head.append(
         createElement(
           "span",
-          "astral-pe-msg-role",
-          message.role === "user" ? ui("You") : ui("Expert"),
+          "astral-pp-msg-role",
+          message.role === "user" ? "You" : "Assistant",
         ),
         createElement(
           "span",
-          "astral-pe-msg-time",
+          "astral-pp-msg-time",
           formatMessageTime(message.time),
         ),
       );
@@ -1221,19 +1176,19 @@ function setupPromptExpert(node) {
         message.content,
       );
       markUserContent(content);
-      const row = createElement("div", "astral-pe-msg-actions");
-      const copy = createElement("button", "astral-pe-msg-action", ui("Copy"));
+      const row = createElement("div", "astral-pp-msg-actions");
+      const copy = createElement("button", "astral-pp-msg-action", "Copy");
       copy.type = "button";
       copy.addEventListener("click", () => {
         void copyToClipboard(message.content).then((copied) => {
           setStatus(
-            copied ? ui("Copied.") : ui("Copy failed"),
+            copied ? "Copied." : "Copy failed",
             copied ? "success" : "error",
             true,
           );
         });
       });
-      const remove = createElement("button", "astral-pe-msg-action", ui("Delete"));
+      const remove = createElement("button", "astral-pp-msg-action", "Delete");
       remove.type = "button";
       remove.addEventListener("click", () => deleteMessage(message));
       row.append(copy, remove);
@@ -1249,17 +1204,14 @@ function setupPromptExpert(node) {
     const profile = activeProfile();
     apiSection.note.textContent =
       `${profile.name}${profile.model ? ` · ${profile.model}` : ""}` ||
-      ui("Not configured");
+      "Not configured";
     const localName = String(widgets.local_model?.value || "")
       .split(/[\\/]/)
       .pop();
-    llmSection.note.textContent = localName || ui("Not configured");
-    chatSection.note.textContent = ui(
-      `${state.conversation.messages.length} messages`,
-    );
-    hint.textContent = ui(
-      "System prompt and Skill come from the input ports.",
-    );
+    llmSection.note.textContent = localName || "Not configured";
+    chatSection.note.textContent =
+      `${state.conversation.messages.length} messages`;
+    hint.textContent = "System prompt and Skill come from the input ports.";
   };
 
   const fillSelect = (select, items, selectedValue, emptyLabel, labelKey) => {
@@ -1288,7 +1240,7 @@ function setupPromptExpert(node) {
       requested &&
       ![...select.options].some((option) => option.value === requested)
     ) {
-      const missing = createElement("option", "", `${ui("Missing")}: ${requested}`);
+      const missing = createElement("option", "", `${"Missing"}: ${requested}`);
       missing.value = requested;
       markUserContent(missing);
       select.append(missing);
@@ -1301,14 +1253,14 @@ function setupPromptExpert(node) {
       localModel,
       state.catalogs.models,
       widgets.local_model?.value,
-      ui("Select a local model"),
+      "Select a local model",
       "path",
     );
     fillSelect(
       localVision,
       state.catalogs.visionModels,
       widgets.local_vision_model?.value,
-      ui("No vision model"),
+      "No vision model",
       "path",
     );
   };
@@ -1316,7 +1268,7 @@ function setupPromptExpert(node) {
   const loadCatalog = async (force = false) => {
     if (state.catalogLoading && !force) return state.catalogLoading;
     if (state.catalogLoaded && !force) return;
-    setStatus(ui("Loading local models..."), "loading");
+    setStatus("Loading local models...", "loading");
     const promise = Promise.all([fetchJson("/assets-astral/local-llm/models")])
       .then(([models]) => {
         state.catalogs.models = Array.isArray(models?.items) ? models.items : [];
@@ -1328,7 +1280,7 @@ function setupPromptExpert(node) {
         syncCatalogSelects();
         refreshSummaries();
         setStatus(
-          ui(`Loaded ${state.catalogs.models.length} local models.`),
+          `Loaded ${state.catalogs.models.length} local models.`,
           "success",
           true,
         );
@@ -1336,7 +1288,7 @@ function setupPromptExpert(node) {
       .catch((error) => {
         state.catalogLoading = null;
         setStatus(
-          `${ui("Failed to load configuration")}: ${error.message || error}`,
+          `${"Failed to load configuration"}: ${error.message || error}`,
           "error",
         );
       });
@@ -1420,18 +1372,18 @@ function setupPromptExpert(node) {
     input.disabled = !ready || linkedPrompt;
     send.disabled = !ready || state.sending;
     if (!multiTurnOn()) {
-      input.placeholder = ui("Enable Multi-turn to chat.");
-      portNote.textContent = ui("Enable Multi-turn to start chatting.");
+      input.placeholder = "Enable Multi-turn to chat.";
+      portNote.textContent = "Enable Multi-turn to start chatting.";
       return;
     }
     input.placeholder = linkedPrompt
-      ? ui("Using the linked user prompt input.")
-      : ui("Type a message...");
+      ? "Using the linked user prompt input."
+      : "Type a message...";
     portNote.textContent = linkedPrompt
-      ? ui("Messages come from the linked user prompt input.")
+      ? "Messages come from the linked user prompt input."
       : skillLinked()
-        ? ui("System prompt and Skill come from the input ports.")
-        : ui("Skill is optional; connect a loader to add Skill instructions.");
+        ? "System prompt and Skill come from the input ports."
+        : "Skill is optional; connect a loader to add Skill instructions.";
     fitControlHeight();
   };
 
@@ -1549,20 +1501,20 @@ function setupPromptExpert(node) {
   deleteSession.addEventListener("click", () => deleteConversation());
   clear.addEventListener("click", () => {
     clearConversation();
-    setStatus(ui("Conversation cleared."), "success", true);
+    setStatus("Conversation cleared.", "success", true);
   });
   send.addEventListener("click", () => void sendMessage());
 
   const fetchModelsNow = async () => {
     const profile = activeProfile();
     if (!profile.baseUrl) {
-      setStatus(ui("Enter the API base URL first."), "error");
+      setStatus("Enter the API base URL first.", "error");
       return;
     }
-    setStatus(ui("Fetching models..."), "loading");
+    setStatus("Fetching models...", "loading");
     fetchModels.disabled = true;
     try {
-      const payload = await fetchJson("/assets-astral/prompt-expert/models", {
+      const payload = await fetchJson("/assets-astral/prompt-processor/models", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1581,12 +1533,12 @@ function setupPromptExpert(node) {
         fillProfileSelect();
       }
       setStatus(
-        ui(`Fetched ${models.length} models.`),
+        `Fetched ${models.length} models.`,
         "success",
         true,
       );
     } catch (error) {
-      setStatus(`${ui("Failed to fetch models")}: ${error.message || error}`, "error");
+      setStatus(`${"Failed to fetch models"}: ${error.message || error}`, "error");
     } finally {
       fetchModels.disabled = false;
     }
@@ -1601,7 +1553,7 @@ function setupPromptExpert(node) {
         storeSections(node, state.sections);
         applySections();
         fitControlHeight();
-        setStatus(ui("Enter the API base URL and model first."), "error");
+        setStatus("Enter the API base URL and model first.", "error");
         return false;
       }
       return true;
@@ -1611,7 +1563,7 @@ function setupPromptExpert(node) {
       storeSections(node, state.sections);
       applySections();
       fitControlHeight();
-      setStatus(ui("Select a local GGUF model first."), "error");
+      setStatus("Select a local GGUF model first.", "error");
       return false;
     }
     return true;
@@ -1622,7 +1574,7 @@ function setupPromptExpert(node) {
     const linkedPrompt = portLinked(TEXT_PORTS.userPrompt);
     const text = input.value.trim();
     if (!text && !linkedPrompt) {
-      setStatus(ui("Type a message first."), "error");
+      setStatus("Type a message first.", "error");
       return;
     }
     if (!validateConfiguration()) return;
@@ -1631,7 +1583,7 @@ function setupPromptExpert(node) {
     syncWidget(node, widgets.prompt_text, text);
     state.conversation.messages.push({
       role: "user",
-      content: text || ui("(linked user prompt)"),
+      content: text || "(linked user prompt)",
       time: Date.now(),
       pending: true,
     });
@@ -1644,11 +1596,11 @@ function setupPromptExpert(node) {
     renderConversation();
     refreshSummaries();
     input.value = "";
-    setStatus(ui("Sending..."), "loading");
+    setStatus("Sending...", "loading");
     try {
       const prompt = await buildScopedPrompt(node);
       await api.queuePrompt(0, prompt);
-      setStatus(ui("Sent. Waiting for the reply..."), "loading");
+      setStatus("Sent. Waiting for the reply...", "loading");
     } catch (error) {
       state.sending = false;
       syncPortState();
@@ -1657,7 +1609,7 @@ function setupPromptExpert(node) {
       if (pending) state.conversation.messages.pop();
       renderConversation();
       refreshSummaries();
-      setStatus(`${ui("Failed to send")}: ${error.message || error}`, "error");
+      setStatus(`${"Failed to send"}: ${error.message || error}`, "error");
     }
   }
 
@@ -1716,7 +1668,7 @@ function setupPromptExpert(node) {
         summary = String(report).slice(0, 120);
       }
       setStatus(
-        ui("Reply received.") + (summary ? ` (${summary})` : ""),
+        "Reply received." + (summary ? ` (${summary})` : ""),
         "success",
         true,
       );
@@ -1737,7 +1689,7 @@ function setupPromptExpert(node) {
   applyPanelLayout();
   if (state.domWidget.element) {
     state.domWidget.element.parentElement?.classList.add(
-      "astral-pe-widget-shell",
+      "astral-pp-widget-shell",
     );
     root.style.pointerEvents = "none";
   }
@@ -1790,8 +1742,8 @@ function setupPromptExpert(node) {
     }
     renderConversation();
     setStatus(
-      `${ui("Failed to send")}: ${
-        detail.exception_message || detail.exception_type || ui("execution error")
+      `${"Failed to send"}: ${
+        detail.exception_message || detail.exception_type || "execution error"
       }`,
       "error",
     );
@@ -1899,8 +1851,7 @@ function setupPromptExpert(node) {
     if (widgets.multi_turn?.callback === wrappedMultiTurnCallback) {
       widgets.multi_turn.callback = originalMultiTurnCallback;
     }
-    unregisterLocalizationRoot(root);
-    delete node.__astralPromptExpert;
+    delete node.__astralPromptProcessor;
     installs.delete(node);
     return originalRemoved?.apply(this, arguments);
   };
@@ -1911,7 +1862,6 @@ function setupPromptExpert(node) {
   renderSessions();
   renderConversation();
   refreshSummaries();
-  registerLocalizationRoot(root);
   syncMediaInputs(node);
   syncCatalogSelects();
   const forceInitial = !state.restored;
@@ -1926,15 +1876,15 @@ function setupPromptExpert(node) {
   return true;
 
   function createSection(key, title) {
-    const wrap = createElement("section", "astral-pe-section");
+    const wrap = createElement("section", "astral-pp-section");
     wrap.dataset.section = key;
-    const head = createElement("button", "astral-pe-section-head");
+    const head = createElement("button", "astral-pp-section-head");
     head.type = "button";
-    const chevron = createElement("span", "astral-pe-chevron", "▸");
-    const label = createElement("span", "astral-pe-section-title", ui(title));
-    const note = createElement("span", "astral-pe-section-note");
+    const chevron = createElement("span", "astral-pp-chevron", "▸");
+    const label = createElement("span", "astral-pp-section-title", title);
+    const note = createElement("span", "astral-pp-section-note");
     head.append(chevron, label, note);
-    const body = createElement("div", "astral-pe-section-body");
+    const body = createElement("div", "astral-pp-section-body");
     head.addEventListener("click", () => toggleSection(key));
     wrap.append(head, body);
     return { wrap, head, body, chevron, note };
@@ -1942,19 +1892,19 @@ function setupPromptExpert(node) {
 }
 
 function field(labelText, control) {
-  const wrapper = createElement("label", "astral-pe-field");
+  const wrapper = createElement("label", "astral-pp-field");
   const help = FIELD_HELP[labelText];
   if (help && control) {
-    const title = ui(help);
+    const title = help;
     wrapper.title = title;
     control.title = title;
   }
-  wrapper.append(createElement("span", "astral-pe-field-label", ui(labelText)), control);
+  wrapper.append(createElement("span", "astral-pp-field-label", labelText), control);
   return wrapper;
 }
 
 function textInput(value, placeholder) {
-  const input = createElement("input", "astral-pe-input");
+  const input = createElement("input", "astral-pp-input");
   input.type = "text";
   input.value = value == null ? "" : String(value);
   if (placeholder) input.placeholder = placeholder;
@@ -1962,7 +1912,7 @@ function textInput(value, placeholder) {
 }
 
 function numberInput(value, { min, max, step } = {}) {
-  const input = createElement("input", "astral-pe-input");
+  const input = createElement("input", "astral-pp-input");
   input.type = "number";
   const number = Number(value);
   input.value = String(Number.isFinite(number) ? number : 0);
@@ -1972,40 +1922,23 @@ function numberInput(value, { min, max, step } = {}) {
   return input;
 }
 
-function retryPromptExpertSetup(node) {
+function retryPromptProcessorSetup(node) {
   if (!node || installs.has(node)) return;
-  if (setupPromptExpert(node)) return;
+  if (setupPromptProcessor(node)) return;
   for (const delay of [0, 50, 250, 1000]) {
-    window.setTimeout(() => setupPromptExpert(node), delay);
+    window.setTimeout(() => setupPromptProcessor(node), delay);
   }
 }
 
-function retryInstalledPromptExpertNodes() {
-  for (const node of expertNodes()) {
-    if (isExpertNode(node) && !installs.has(node)) setupPromptExpert(node);
-  }
-}
-
-function installLanguageListener() {
-  if (languageHooked) return;
-  languageHooked = true;
-  if (typeof app?.ui?.settings?.addEventListener !== "function") return;
-  const redraw = () => {
-    for (const node of expertNodes()) {
-      if (!isExpertNode(node)) continue;
-      node.graph?.setDirtyCanvas?.(true, true);
-    }
-  };
-  try {
-    app.ui.settings.addEventListener("Comfy.Locale.change", redraw);
-  } catch {
-    // Older frontends do not expose locale change events.
+function retryInstalledPromptpromptProcessorNodes() {
+  for (const node of promptProcessorNodes()) {
+    if (isPromptProcessorNode(node) && !installs.has(node)) setupPromptProcessor(node);
   }
 }
 
 function installPromptProcessorPassThrough() {
   if (typeof app?.graphToPrompt !== "function") return false;
-  if (app.__astralPromptExpertPassThrough) return true;
+  if (app.__astralPromptProcessorPassThrough) return true;
   const original = app.graphToPrompt.bind(app);
   app.graphToPrompt = async function astralGraphToPromptWithPassThrough(...args) {
     const result = await original(...args);
@@ -2019,47 +1952,46 @@ function installPromptProcessorPassThrough() {
     }
     return result;
   };
-  app.__astralPromptExpertPassThrough = true;
+  app.__astralPromptProcessorPassThrough = true;
   return true;
 }
 
 app.registerExtension({
-  name: "ComfyUI-Astral-Manage.PromptExpert",
+  name: "ComfyUI-Astral-Manage.PromptProcessor",
   async beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData?.name !== NODE_TYPE) return;
     const originalNodeCreated = nodeType.prototype.onNodeCreated;
     nodeType.prototype.onNodeCreated = function () {
       const result = originalNodeCreated?.apply(this, arguments);
-      retryPromptExpertSetup(this);
+      retryPromptProcessorSetup(this);
       return result;
     };
   },
   setup() {
     ensureStyles();
-    installLanguageListener();
     installPromptProcessorPassThrough();
-    retryInstalledPromptExpertNodes();
-    window.setTimeout(retryInstalledPromptExpertNodes, 50);
-    window.setTimeout(retryInstalledPromptExpertNodes, 250);
-    window.setTimeout(retryInstalledPromptExpertNodes, 1000);
+    retryInstalledPromptpromptProcessorNodes();
+    window.setTimeout(retryInstalledPromptpromptProcessorNodes, 50);
+    window.setTimeout(retryInstalledPromptpromptProcessorNodes, 250);
+    window.setTimeout(retryInstalledPromptpromptProcessorNodes, 1000);
     window.setTimeout(installPromptProcessorPassThrough, 150);
   },
   nodeCreated(node) {
-    if (isExpertNode(node)) retryPromptExpertSetup(node);
+    if (isPromptProcessorNode(node)) retryPromptProcessorSetup(node);
   },
   loadedGraphNode(node) {
-    if (isExpertNode(node)) retryPromptExpertSetup(node);
+    if (isPromptProcessorNode(node)) retryPromptProcessorSetup(node);
   },
   afterConfigureGraph() {
-    retryInstalledPromptExpertNodes();
-    window.setTimeout(retryInstalledPromptExpertNodes, 0);
+    retryInstalledPromptpromptProcessorNodes();
+    window.setTimeout(retryInstalledPromptpromptProcessorNodes, 0);
   },
 });
 
-globalThis.__astralPromptExpert = {
+globalThis.__astralPromptProcessor = {
   NODE_TYPE,
   CONTROL_WIDGET,
   PROFILE_LIMIT,
   SECTION_DEFAULTS,
-  nextPromptExpertSize,
+  nextPromptProcessorSize,
 };

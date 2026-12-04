@@ -1146,8 +1146,8 @@ async def post_chat_config(request: web.Request) -> web.Response:
   return web.json_response(result, headers=NO_STORE_HEADERS)
 
 
-@ROUTES.post("/assets-astral/prompt-expert/models")
-async def post_prompt_expert_models(request: web.Request) -> web.Response:
+@ROUTES.post("/assets-astral/prompt-processor/models")
+async def post_prompt_processor_models(request: web.Request) -> web.Response:
   try:
     payload = await _json_body(request)
     base_url = _api_base_url(payload.get("baseUrl"))

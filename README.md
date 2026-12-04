@@ -13,7 +13,7 @@ ComfyUI 自定义节点与资产管理合集，包含 `Multi-LoRA Loader`、`Str
 
 | 模块 | 节点分类 | 功能 |
 | --- | --- | --- |
-| `Multi-LoRA Loader` | `AssetManagement` | 多 LoRA 堆叠加载，每个 LoRA 最多附带 6 个触发词 |
+| `Multi-LoRA Loader` | `Astral/LoRA` | 多 LoRA 堆叠加载，每个 LoRA 最多附带 6 个触发词 |
 | `String Mode Selector` | `Astral/Utilities` | 单选模式提示词并输出字符串 |
 | `SetGroup` / `GetGroup` | `Astral/Set & Get` | 用分组保存和读取中间值 |
 | `System Prompt` | `Astral/Prompt` | 将已保存的系统提示词模板放到画布并输出 `STRING` |
@@ -443,7 +443,7 @@ POST /assets-astral/chat/cancel
 POST /assets-astral/chat/translate
 POST /assets-astral/chat/messages/delete
 POST /assets-astral/prompt-task
-POST /assets-astral/prompt-expert/models
+POST /assets-astral/prompt-processor/models
 GET  /assets-astral/local-llm/config
 POST /assets-astral/local-llm/config
 GET  /assets-astral/local-llm/models
@@ -469,11 +469,11 @@ GET  /assets-astral/thumbnails/proxy
 
 ### UI language
 
-The panel and the node definitions use English as their source language. The
-Chinese translation is applied only when ComfyUI's language setting
-(`Comfy.Locale`) starts with `zh`; node names and tooltips come from
-`locales/zh/nodeDefs.json`, and panel strings from `web/astral_i18n_dict.js`.
-The language button in the Asset Manager still stores a per-browser override.
+The node definitions use English as their source language. Chinese node names,
+descriptions, input labels and combo options come from
+`locales/zh/nodeDefs.json` through ComfyUI's native translation; canvas panel
+text is left to DD-Translation. The Asset Manager, which only exists in the full
+build, keeps its own dictionary (`web/astral_i18n_dict.js`).
 
 ### API host policy
 

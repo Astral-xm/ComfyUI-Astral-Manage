@@ -2,24 +2,21 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import wave
+from io import BytesIO
 import json
 import os
 import re
 import time
 from typing import Any
 
-from .nodes import (
-  _prompt_processor_enabled,
-  _prompt_processor_mode,
-  build_prompt_processor_attachments,
-)
-
 API_PROFILE_LIMIT = 5
-MAX_EXPERT_HISTORY_ROUNDS = 50
-EMPTY_EXPERT_HISTORY = '{"version":1,"skill":"","messages":[]}'
+MAX_PROMPT_PROCESSOR_HISTORY_ROUNDS = 50
+EMPTY_PROMPT_PROCESSOR_HISTORY = '{"version":1,"skill":"","messages":[]}'
 EMPTY_API_PROFILES = "[]"
-EMPTY_EXPERT_CONVERSATIONS = '{"version":1,"active":0,"items":[]}'
+EMPTY_PROMPT_PROCESSOR_CONVERSATIONS = '{"version":1,"active":0,"items":[]}'
 
 _SKILL_STATE_RE = re.compile(
   r"<[^>\s]*skill_state[^>]*>[\s\S]*?</[^>\s]*skill_state>",
@@ -38,7 +35,7 @@ def _text(value: Any) -> str:
   return str(value or "").strip()
 
 
-def _prompt_expert_history(value: Any) -> tuple[str, list[dict[str, Any]]]:
+def _prompt_processor_history(value: Any) -> tuple[str, list[dict[str, Any]]]:
   raw = _text(value)
   if not raw:
     return "", []
@@ -78,7 +75,7 @@ def _prompt_expert_history(value: Any) -> tuple[str, list[dict[str, Any]]]:
   return skill, messages
 
 
-def _serialize_expert_history(
+def _serialize_processor_history(
   skill: str,
   messages: list[dict[str, Any]],
 ) -> str:
@@ -89,9 +86,9 @@ def _serialize_expert_history(
   )
 
 
-def _trim_expert_history(
+def _trim_processor_history(
   messages: list[dict[str, Any]],
-  max_rounds: int = MAX_EXPERT_HISTORY_ROUNDS,
+  max_rounds: int = MAX_PROMPT_PROCESSOR_HISTORY_ROUNDS,
 ) -> list[dict[str, Any]]:
   limit = max(1, int(max_rounds)) * 2
   trimmed = list(messages[-limit:])
@@ -279,7 +276,7 @@ def _active_api_profile(
   return profiles[index], index + 1
 
 
-def _prompt_expert_api_config(
+def _prompt_processor_api_config(
   profile: dict[str, str],
   api_temperature: Any,
   api_max_tokens: Any,
@@ -324,7 +321,7 @@ def _prompt_expert_api_config(
   return config
 
 
-def _prompt_expert_local_config(payload: dict[str, Any]) -> dict[str, Any]:
+def _prompt_processor_local_config(payload: dict[str, Any]) -> dict[str, Any]:
   from .local_llm_service import build_local_llm_config
 
   if not _text(payload.get("modelPath")):
@@ -334,7 +331,360 @@ def _prompt_expert_local_config(payload: dict[str, Any]) -> dict[str, Any]:
   return build_local_llm_config(payload, require_model_file=True)
 
 
-class AstralPromptExpert:
+PROMPT_PROCESSOR_MAX_IMAGES = 9
+PROMPT_PROCESSOR_MAX_VIDEOS = 3
+PROMPT_PROCESSOR_MAX_AUDIOS = 3
+PROMPT_PROCESSOR_VIDEO_FRAMES = 6
+PROMPT_PROCESSOR_MAX_AUDIO_BYTES = 40 * 1024 * 1024
+
+
+def _prompt_processor_mode(value: Any) -> str:
+  normalized = str(value or "api").strip().casefold()
+  if normalized in {
+    "api",
+    "api纯文本模式",
+    "api图片模式",
+    "api模式",
+    "api text mode",
+    "api text-only mode",
+    "api image mode",
+  }:
+    return "api"
+  if normalized in {"local", "本地", "本地模式", "local mode"}:
+    return "local"
+  raise ValueError(
+    "Prompt processor service must be either API text-only mode or local mode"
+  )
+
+
+def _prompt_processor_enabled(value: Any) -> bool:
+  if isinstance(value, bool):
+    return value
+  if isinstance(value, (int, float)) and value in {0, 1}:
+    return bool(value)
+  return str(value or "").strip().casefold() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+  }
+
+
+def _media_array(value: Any) -> Any:
+  if value is None:
+    return None
+  detach = getattr(value, "detach", None)
+  if callable(detach):
+    value = detach()
+  cpu = getattr(value, "cpu", None)
+  if callable(cpu):
+    value = cpu()
+  numpy = getattr(value, "numpy", None)
+  if callable(numpy):
+    value = numpy()
+  try:
+    import numpy as np
+
+    return np.asarray(value)
+  except Exception:
+    return value
+
+
+def _video_frame_array(value: Any) -> Any:
+  """Extract the image batch from the current VIDEO object variants."""
+  if value is None:
+    return None
+
+  components_getter = getattr(value, "get_components", None)
+  if callable(components_getter):
+    try:
+      components = components_getter()
+      for attribute in ("images", "frames"):
+        frames = getattr(components, attribute, None)
+        if frames is not None:
+          return _media_array(frames)
+      if isinstance(components, dict):
+        for key in ("images", "frames"):
+          if components.get(key) is not None:
+            return _media_array(components[key])
+    except Exception:
+      pass
+
+  if isinstance(value, dict):
+    for key in ("images", "frames", "video", "frames_batch"):
+      if value.get(key) is not None:
+        frames = _video_frame_array(value[key])
+        if frames is not None:
+          return frames
+  else:
+    for attribute in ("images", "frames"):
+      frames = getattr(value, attribute, None)
+      if frames is not None and frames is not value:
+        converted = _video_frame_array(frames)
+        if converted is not None:
+          return converted
+
+  if isinstance(value, (list, tuple)):
+    if not value:
+      return None
+    arrays = [_media_array(item) for item in value]
+    try:
+      import numpy as np
+
+      normalized = [
+        np.asarray(item)[None, ...] if np.asarray(item).ndim == 3 else np.asarray(item)
+        for item in arrays
+      ]
+      if normalized and all(item.ndim == 4 for item in normalized):
+        return np.concatenate(normalized, axis=0)
+    except Exception:
+      pass
+    return None
+
+  return _media_array(value)
+
+
+def _sampled_indexes(total: int, limit: int) -> list[int]:
+  if total <= 0 or limit <= 0:
+    return []
+  if total <= limit:
+    return list(range(total))
+  if limit == 1:
+    return [total // 2]
+  return sorted(
+    {
+      round(index * (total - 1) / (limit - 1))
+      for index in range(limit)
+    }
+  )
+
+
+def _image_frame_attachment(frame: Any, name: str) -> dict[str, Any]:
+  import numpy as np
+  from PIL import Image
+
+  array = np.asarray(frame)
+  if array.ndim == 3 and array.shape[-1] not in {1, 3, 4}:
+    if array.shape[0] in {1, 3, 4}:
+      array = np.moveaxis(array, 0, -1)
+  if array.ndim == 2:
+    array = array[..., None]
+  if array.ndim != 3 or array.shape[-1] not in {1, 3, 4}:
+    raise ValueError("Image must be in [H,W,C] or [B,H,W,C] format")
+
+  if array.dtype != np.uint8:
+    array = np.nan_to_num(array.astype(np.float32, copy=False))
+    if array.size and float(array.max()) <= 1.0:
+      array = array * 255.0
+    array = np.clip(array, 0.0, 255.0).astype(np.uint8)
+
+  if array.shape[-1] == 1:
+    array = np.repeat(array, 3, axis=-1)
+  elif array.shape[-1] == 4:
+    array = array[..., :3]
+
+  image = Image.fromarray(array)
+  output = BytesIO()
+  image.save(output, format="JPEG", quality=92, optimize=True)
+  encoded = base64.b64encode(output.getvalue()).decode("ascii")
+  return {
+    "kind": "image",
+    "mimeType": "image/jpeg",
+    "data": f"data:image/jpeg;base64,{encoded}",
+    "name": name,
+  }
+
+
+def _image_batch_attachments(
+  value: Any,
+  *,
+  prefix: str = "image",
+  limit: int = PROMPT_PROCESSOR_MAX_IMAGES,
+  start_index: int = 0,
+) -> list[dict[str, Any]]:
+  if value is None or limit <= 0:
+    return []
+  import numpy as np
+
+  array = _media_array(value)
+  array = np.asarray(array)
+  if array.ndim == 2:
+    array = array[None, ..., None]
+  elif array.ndim == 3:
+    if array.shape[-1] in {1, 3, 4}:
+      array = array[None, ...]
+    elif array.shape[0] in {1, 3, 4}:
+      array = np.moveaxis(array, 0, -1)[None, ...]
+  if array.ndim != 4:
+    raise ValueError("Image must be in [B,H,W,C] format")
+  if array.shape[-1] not in {1, 3, 4}:
+    raise ValueError("Image must have 1, 3, or 4 channels")
+
+  return [
+    _image_frame_attachment(
+      array[index],
+      f"{prefix}-{start_index + position + 1}.jpg",
+    )
+    for position, index in enumerate(
+      _sampled_indexes(int(array.shape[0]), limit)
+    )
+  ]
+
+
+def _audio_waveform(value: Any) -> Any:
+  if isinstance(value, dict):
+    return value.get("waveform", value.get("audio"))
+  return getattr(value, "waveform", value)
+
+
+def _audio_sample_rate(value: Any) -> int:
+  if isinstance(value, dict):
+    sample_rate = value.get("sample_rate", value.get("sampleRate"))
+  else:
+    sample_rate = getattr(value, "sample_rate", None)
+  try:
+    normalized = int(sample_rate)
+  except (TypeError, ValueError):
+    normalized = 0
+  if normalized <= 0:
+    raise ValueError("Audio is missing a valid sample_rate")
+  return normalized
+
+
+def _audio_batch_attachments(
+  value: Any,
+  *,
+  limit: int = PROMPT_PROCESSOR_MAX_AUDIOS,
+  start_index: int = 0,
+) -> list[dict[str, Any]]:
+  if value is None or limit <= 0:
+    return []
+  import numpy as np
+
+  sample_rate = _audio_sample_rate(value)
+  array = np.asarray(_media_array(_audio_waveform(value)))
+  if array.ndim == 1:
+    array = array[None, None, ...]
+  elif array.ndim == 2:
+    array = array[None, ...]
+  if array.ndim != 3:
+    raise ValueError("Audio must be in [B,C,T] format")
+  if array.shape[0] <= 0 or array.shape[1] <= 0 or array.shape[2] <= 0:
+    raise ValueError("Audio waveform must not be empty")
+
+  attachments: list[dict[str, Any]] = []
+  for position, index in enumerate(
+    _sampled_indexes(int(array.shape[0]), limit)
+  ):
+    waveform = np.asarray(array[index])
+    if np.issubdtype(waveform.dtype, np.integer):
+      pcm = np.clip(waveform, -32768, 32767).astype("<i2")
+    else:
+      waveform = np.nan_to_num(waveform.astype(np.float32, copy=False))
+      pcm = np.rint(
+        np.clip(waveform, -1.0, 1.0) * 32767.0
+      ).astype("<i2")
+
+    output = BytesIO()
+    with wave.open(output, "wb") as wav:
+      wav.setnchannels(int(pcm.shape[0]))
+      wav.setsampwidth(2)
+      wav.setframerate(sample_rate)
+      wav.writeframes(pcm.tobytes(order="C"))
+    payload = output.getvalue()
+    if len(payload) > PROMPT_PROCESSOR_MAX_AUDIO_BYTES:
+      raise ValueError(
+        "Audio is too long; a single WAV attachment must not exceed "
+        f"{PROMPT_PROCESSOR_MAX_AUDIO_BYTES // 1024 // 1024} MB"
+      )
+    audio_number = start_index + position + 1
+    encoded = base64.b64encode(payload).decode("ascii")
+    attachments.append(
+      {
+        "kind": "audio",
+        "mimeType": "audio/wav",
+        "format": "wav",
+        "data": f"data:audio/wav;base64,{encoded}",
+        "name": f"audio-{audio_number}.wav",
+        "mention": f"audio{audio_number}",
+      }
+    )
+  return attachments
+
+
+def build_prompt_processor_attachments(
+  image: Any = None,
+  video: Any = None,
+  *,
+  image_2: Any = None,
+  image_3: Any = None,
+  image_4: Any = None,
+  image_5: Any = None,
+  image_6: Any = None,
+  image_7: Any = None,
+  image_8: Any = None,
+  image_9: Any = None,
+  video_2: Any = None,
+  video_3: Any = None,
+  audio: Any = None,
+  audio_2: Any = None,
+  audio_3: Any = None,
+) -> list[dict[str, Any]]:
+  image_attachments: list[dict[str, Any]] = []
+  for value in (
+    image,
+    image_2,
+    image_3,
+    image_4,
+    image_5,
+    image_6,
+    image_7,
+    image_8,
+    image_9,
+  ):
+    remaining = PROMPT_PROCESSOR_MAX_IMAGES - len(image_attachments)
+    if value is None or remaining <= 0:
+      continue
+    image_attachments.extend(
+      _image_batch_attachments(
+        value,
+        prefix="image",
+        limit=remaining,
+        start_index=len(image_attachments),
+      )
+    )
+
+  for video_number, value in enumerate(
+    (video, video_2, video_3),
+    start=1,
+  ):
+    frames = _video_frame_array(value) if value is not None else None
+    if frames is None:
+      continue
+    image_attachments.extend(
+      _image_batch_attachments(
+        frames,
+        prefix=f"video-{video_number}-frame",
+        limit=PROMPT_PROCESSOR_VIDEO_FRAMES,
+      )
+    )
+
+  audio_attachments: list[dict[str, Any]] = []
+  for value in (audio, audio_2, audio_3):
+    remaining = PROMPT_PROCESSOR_MAX_AUDIOS - len(audio_attachments)
+    if value is None or remaining <= 0:
+      continue
+    audio_attachments.extend(
+      _audio_batch_attachments(
+        value,
+        limit=remaining,
+        start_index=len(audio_attachments),
+      )
+    )
+  return image_attachments + audio_attachments
+
+
+class AstralPromptProcessor:
   NAME = "Prompt Processor"
   CATEGORY = "Astral/Prompt"
   DESCRIPTION = (
@@ -357,7 +707,7 @@ class AstralPromptExpert:
         "chat_history": (
           "STRING",
           {
-            "default": EMPTY_EXPERT_HISTORY,
+            "default": EMPTY_PROMPT_PROCESSOR_HISTORY,
             "multiline": True,
             "tooltip": "Multi-turn history saved by the node panel with the workflow.",
           },
@@ -365,7 +715,7 @@ class AstralPromptExpert:
         "conversations": (
           "STRING",
           {
-            "default": EMPTY_EXPERT_CONVERSATIONS,
+            "default": EMPTY_PROMPT_PROCESSOR_CONVERSATIONS,
             "multiline": True,
             "tooltip": "Conversation list saved by the node panel with the workflow.",
           },
@@ -605,8 +955,8 @@ class AstralPromptExpert:
   def run(
     self,
     prompt_text="",
-    chat_history=EMPTY_EXPERT_HISTORY,
-    conversations=EMPTY_EXPERT_CONVERSATIONS,
+    chat_history=EMPTY_PROMPT_PROCESSOR_HISTORY,
+    conversations=EMPTY_PROMPT_PROCESSOR_CONVERSATIONS,
     mode="api",
     multi_turn=False,
     seed=42,
@@ -692,7 +1042,7 @@ class AstralPromptExpert:
     if not prompt and not attachments:
       raise ValueError("Enter a message before running Prompt Processor")
 
-    prior_skill, prior_messages = _prompt_expert_history(chat_history)
+    prior_skill, prior_messages = _prompt_processor_history(chat_history)
     skill_changed = skill_key != prior_skill
     messages = [] if skill_changed else prior_messages
     history_rounds = (
@@ -701,7 +1051,7 @@ class AstralPromptExpert:
       else int(local_max_rounds)
     )
     request_history = (
-      _trim_expert_history(messages, max(1, history_rounds))
+      _trim_processor_history(messages, max(1, history_rounds))
       if multi_turn_on
       else None
     )
@@ -713,7 +1063,7 @@ class AstralPromptExpert:
     if mode_id == "api":
       profile, profile_index = _active_api_profile(api_profiles, api_active)
       profile_name = profile["name"]
-      api_config = _prompt_expert_api_config(
+      api_config = _prompt_processor_api_config(
         profile,
         api_temperature,
         api_max_tokens,
@@ -725,7 +1075,7 @@ class AstralPromptExpert:
         api_reasoning_effort,
       )
     else:
-      local_config = _prompt_expert_local_config(
+      local_config = _prompt_processor_local_config(
         {
           "modelPath": local_model,
           "visionModelPath": local_vision_model,
@@ -799,8 +1149,8 @@ class AstralPromptExpert:
         "time": timestamp,
       }
     )
-    updated_messages = _trim_expert_history(updated_messages)
-    history_json = _serialize_expert_history(skill_key, updated_messages)
+    updated_messages = _trim_processor_history(updated_messages)
+    history_json = _serialize_processor_history(skill_key, updated_messages)
 
     report = {
       "mode": mode_id,
@@ -829,9 +1179,9 @@ class AstralPromptExpert:
 
 
 NODE_CLASS_MAPPINGS = {
-  "Prompt Processor": AstralPromptExpert,
+  "Prompt Processor": AstralPromptProcessor,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-  "Prompt Processor": AstralPromptExpert.NAME,
+  "Prompt Processor": AstralPromptProcessor.NAME,
 }
