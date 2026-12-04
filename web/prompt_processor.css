@@ -37,7 +37,7 @@
 
 .astral-pp-header {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
 }
@@ -71,6 +71,12 @@
 .astral-pp-icon-button:hover {
   color: #f8fafc;
   border-color: #64748b;
+}
+
+.astral-pp-lang {
+  min-width: 24px;
+  padding: 0 4px;
+  font-size: 10px;
 }
 
 .astral-pp-field {

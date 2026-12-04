@@ -249,8 +249,10 @@ POST /assets-astral/prompt-processor/models
 
 The node definitions use English as their source language. Chinese node names,
 descriptions, input labels and combo options come from
-`locales/zh/nodeDefs.json` through ComfyUI's native translation; canvas panel
-text is left to DD-Translation. The lite build does not ship its own dictionary.
+`locales/zh/nodeDefs.json` through ComfyUI's native translation; other canvas
+panel text is left to DD-Translation. The Prompt Processor panel carries its own
+EN/中 toggle and an independent dictionary (`web/prompt_processor_i18n.js`). The
+lite build ships no other dictionary.
 
 ### API host policy
 

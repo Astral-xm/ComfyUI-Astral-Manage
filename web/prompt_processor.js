@@ -9,6 +9,13 @@ import {
   mediaInputName,
   parseMediaInput,
 } from "./prompt_processor_media.js";
+import {
+  forgetRoot,
+  languageButtonLabel,
+  languageButtonTitle,
+  localizeRoot,
+  toggleLanguage,
+} from "./prompt_processor_i18n.js?v=20261204-1";
 import { nextPromptProcessorSize } from "./prompt_processor_size.js?v=20261204-reorg";
 import { applyPromptProcessorPassThrough } from "./prompt_processor_passthrough.js?v=20261204-reorg";
 
@@ -647,7 +654,24 @@ function setupPromptProcessor(node) {
   refresh.type = "button";
   refresh.title = "Refresh local models";
   refresh.setAttribute("aria-label", refresh.title);
-  header.append(heading, hint, refresh);
+  const langButton = createElement(
+    "button",
+    "astral-pp-icon-button astral-pp-lang",
+    "",
+  );
+  langButton.type = "button";
+  langButton.setAttribute("translate", "no");
+  const syncLangButton = () => {
+    langButton.textContent = languageButtonLabel();
+    langButton.title = languageButtonTitle();
+    langButton.setAttribute("aria-label", langButton.title);
+  };
+  syncLangButton();
+  langButton.addEventListener("click", () => {
+    toggleLanguage();
+    syncLangButton();
+  });
+  header.append(heading, hint, langButton, refresh);
 
   const apiSection = createSection("api", "API Configuration");
   const profileSelect = createElement("select", "astral-pp-select");
@@ -1851,11 +1875,13 @@ function setupPromptProcessor(node) {
     if (widgets.multi_turn?.callback === wrappedMultiTurnCallback) {
       widgets.multi_turn.callback = originalMultiTurnCallback;
     }
+    forgetRoot(root);
     delete node.__astralPromptProcessor;
     installs.delete(node);
     return originalRemoved?.apply(this, arguments);
   };
 
+  localizeRoot(root);
   applySections();
   syncControlsFromWidgets();
   syncPortState();
