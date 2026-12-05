@@ -214,7 +214,33 @@ function hideSetGetWidget(widget) {
 }
 
 
+const LEGACY_GROUP_NODE_COLORS = new Set(
+  GROUP_NODE_COLORS.flatMap((entry) => [
+    entry.color.toLocaleLowerCase(),
+    entry.bgcolor.toLocaleLowerCase(),
+    entry.boxcolor.toLocaleLowerCase(),
+  ]),
+);
+
+
+function isLegacySetGetColor(value) {
+  return typeof value === "string"
+    && LEGACY_GROUP_NODE_COLORS.has(value.trim().toLocaleLowerCase());
+}
+
+
 function applySetGetNodeStyle(node) {
+  // Older builds auto-colored Set/Get nodes from the group name. Reset those
+  // saved palette colors to the transparent default; keep any other choice.
+  if (
+    isLegacySetGetColor(node.color)
+    || isLegacySetGetColor(node.bgcolor)
+    || isLegacySetGetColor(node.boxcolor)
+  ) {
+    node.color = DEFAULT_SET_GET_NODE_COLOR;
+    node.bgcolor = TRANSPARENT_NODE_COLOR;
+    node.boxcolor = TRANSPARENT_NODE_COLOR;
+  }
   if (!isVisibleSetGetColor(node.color)) {
     node.color = DEFAULT_SET_GET_NODE_COLOR;
   }
