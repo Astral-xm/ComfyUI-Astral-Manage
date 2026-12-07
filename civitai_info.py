@@ -203,7 +203,7 @@ def normalize_civitai_model_version(
 
 def error_message_for_status(status: int) -> str:
   if status == 404:
-    return "Civitai did not find this model; the local LoRA SHA256 does not match a public model version."
+    return "Civitai did not find this model; the local LoRA does not match a public model version."
   if status in (401, 403):
     return "Civitai requires login or an API key, so this model cannot be read."
   if status == 429:

@@ -1099,6 +1099,8 @@
 
 .astral-am-lora-list {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  align-items: start;
   flex: 0 0 auto;
   gap: 10px;
 }
@@ -1116,22 +1118,118 @@
 }
 
 .astral-am-lora-row {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px;
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.035);
 }
 
-.astral-am-lora-row.has-thumbnail {
-  grid-template-columns: 92px minmax(0, 1fr);
-  align-items: stretch;
-}
-
 .astral-am-lora-row.is-selected {
   border-color: rgba(101, 168, 224, 0.42);
   background: rgba(58, 112, 157, 0.12);
+}
+
+.astral-am-lora-card-select {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 5px;
+  background: rgba(10, 13, 17, 0.72);
+}
+
+.astral-am-lora-card-select input {
+  width: 14px;
+  height: 14px;
+  accent-color: #4e91c8;
+  cursor: pointer;
+}
+
+.astral-am-lora-card-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: #11151a;
+  cursor: zoom-in;
+}
+
+.astral-am-lora-card-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.astral-am-lora-thumb-empty {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  place-items: center;
+  color: #7f8b99;
+  font-size: 11px;
+}
+
+.astral-am-lora-card-body {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.astral-am-lora-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #edf4fb;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.astral-am-lora-card-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.astral-am-lora-card-actions .astral-am-button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 2px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.astral-am-lora-card-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.astral-am-lora-card-title-row .astral-am-lora-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.astral-am-lora-card-title-row .astral-am-lora-card-select {
+  position: static;
+  flex: 0 0 auto;
 }
 
 .astral-am-lora-content {
@@ -4559,4 +4657,113 @@ button.astral-am-workspace-item:hover {
   .astral-am-category-dropdown {
     min-width: 0;
   }
+}
+
+.astral-am-lora-detail {
+  width: min(980px, 94vw);
+  max-width: 980px;
+  height: min(680px, 90vh);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: #151a20;
+  color: #dfe7f1;
+}
+
+.astral-am-lora-detail::backdrop {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.astral-am-lora-detail-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.astral-am-lora-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: #1b2027;
+}
+
+.astral-am-lora-detail-title {
+  display: grid;
+  min-width: 0;
+}
+
+.astral-am-lora-detail-title strong,
+.astral-am-lora-detail-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.astral-am-lora-detail-title strong {
+  color: #fff;
+  font-size: 14px;
+}
+
+.astral-am-lora-detail-title span {
+  color: #8c9aa9;
+  font-size: 11px;
+}
+
+.astral-am-lora-detail-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(260px, 42%) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.astral-am-lora-detail-preview {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 12px;
+  overflow: hidden;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0f1216;
+}
+
+.astral-am-lora-detail-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.astral-am-lora-detail-empty {
+  color: #7f8b99;
+  font-size: 12px;
+}
+
+.astral-am-lora-detail-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.astral-am-lora-detail .astral-am-source-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+}
+
+.astral-am-lora-detail .astral-am-source-card {
+  min-height: 0;
+}
+
+.astral-am-lora-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 15px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
 }

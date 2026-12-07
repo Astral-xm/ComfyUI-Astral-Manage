@@ -71,8 +71,8 @@ def _image_extension(content_type: str, data: bytes) -> str:
   }
   if image_format not in mapping:
     raise ThumbnailError("Thumbnail image format is not supported")
-  if not str(content_type or "").lower().startswith("image/"):
-    raise ThumbnailError("Thumbnail response is not an image type")
+  # Some CDNs (e.g. ModelScope covers) serve valid images as
+  # application/octet-stream, so the verified image bytes decide the format.
   return mapping[image_format]
 
 

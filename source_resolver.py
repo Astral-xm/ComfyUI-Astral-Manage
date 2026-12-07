@@ -80,6 +80,31 @@ class SourceRequestError(Exception):
     self.http_status = http_status
 
 
+THUMBNAIL_HOST_SUFFIXES = (
+  ".civitai.com",
+  ".huggingface.co",
+  ".hf.co",
+  ".modelscope.cn",
+  ".aliyuncs.com",
+)
+THUMBNAIL_HOSTS = {
+  "civitai.com",
+  "huggingface.co",
+  "hf.co",
+  "modelscope.cn",
+  "www.modelscope.cn",
+}
+
+
+def _is_trusted_thumbnail_url(value: Any) -> bool:
+  if not _is_https_image_url(value):
+    return False
+  host = (urlsplit(str(value)).hostname or "").lower().rstrip(".")
+  return host in THUMBNAIL_HOSTS or any(
+    host.endswith(suffix) for suffix in THUMBNAIL_HOST_SUFFIXES
+  )
+
+
 def _is_https_image_url(value: Any) -> bool:
   if not isinstance(value, str) or not value.strip():
     return False
@@ -458,7 +483,7 @@ def _mark_match(candidate: dict[str, Any], basis: str) -> None:
 
 def _mark_exact_hash(candidate: dict[str, Any], file_name: str) -> None:
   candidate["matchType"] = "sha256"
-  candidate["matchLabel"] = "Exact SHA256 match"
+  candidate["matchLabel"] = "Exact match"
   candidate["matchedFile"] = file_name
 
 
@@ -764,6 +789,31 @@ def _verify_modelscope_hash(candidate: dict[str, Any], sha256: str) -> None:
     return
 
 
+def _modelscope_cover_images(model: dict[str, Any]) -> list[str]:
+  images: list[str] = []
+
+  def add(value: Any) -> None:
+    candidate = _first_mapping_image(
+      value,
+      {"url", "imageurl", "image", "src", "thumbnail"},
+      base_url="https://www.modelscope.cn/",
+    )
+    if candidate and candidate not in images:
+      images.append(candidate)
+
+  if not isinstance(model, dict):
+    return images
+  add(model.get("CoverImages"))
+  muse_info = model.get("MuseInfo")
+  if isinstance(muse_info, dict):
+    versions = muse_info.get("versions")
+    if isinstance(versions, list):
+      for version in versions:
+        if isinstance(version, dict):
+          add(version.get("coverImages"))
+  return images
+
+
 def find_modelscope_sources(
   file: str,
   limit: int = 5,
@@ -837,6 +887,10 @@ def find_modelscope_sources(
         "stars": model.get("Stars"),
         "searchQuery": query,
       }
+      thumbnail_url = next(iter(_modelscope_cover_images(model)), None)
+      if thumbnail_url:
+        candidate["thumbnailUrl"] = thumbnail_url
+        candidate["thumbnailSource"] = "ModelScope model card"
       _mark_match(candidate, basis)
       results[model_id] = candidate
       new_candidates.append(candidate)
@@ -861,6 +915,14 @@ def find_modelscope_sources(
     candidates.sort(key=_candidate_rank)
 
   primary_match = candidates[0]["matchType"] if candidates else "name-candidate"
+  primary_thumbnail = next(
+    (
+      candidate.get("thumbnailUrl")
+      for candidate in candidates
+      if _is_https_image_url(candidate.get("thumbnailUrl"))
+    ),
+    None,
+  )
   result: dict[str, Any] = {
     "ok": True,
     "match": primary_match,
@@ -869,6 +931,9 @@ def find_modelscope_sources(
     "candidates": candidates,
     "url": candidates[0]["url"] if candidates else None,
   }
+  if primary_thumbnail:
+    result["thumbnailUrl"] = primary_thumbnail
+    result["thumbnailSource"] = "ModelScope model card"
   if warnings:
     result["warnings"] = warnings
   return result
@@ -1054,6 +1119,8 @@ def _enrich_modelscope_source(source: dict[str, Any]) -> None:
     },
     base_url=f"https://www.modelscope.cn/models/{model_id}/",
   )
+  if not thumbnail_url:
+    thumbnail_url = next(iter(_modelscope_cover_images(data)), None)
   raw_triggers: list[Any] = [data.get("TriggerWords")]
   muse_info = data.get("MuseInfo")
   if isinstance(muse_info, dict):
@@ -1151,14 +1218,14 @@ def _aggregate_model_info(sources: dict[str, Any]) -> dict[str, Any]:
   thumbnail_source = None
   for source_name, label in (
     ("civitai", "Civitai preview image"),
-    ("huggingface", "Hugging Face model card"),
     ("modelscope", "ModelScope model card"),
+    ("huggingface", "Hugging Face model card"),
   ):
     source = sources.get(source_name)
     if not isinstance(source, dict) or not source.get("ok"):
       continue
     candidate = source.get("thumbnailUrl")
-    if _is_https_image_url(candidate):
+    if _is_trusted_thumbnail_url(candidate):
       thumbnail_url = candidate
       thumbnail_source = str(source.get("thumbnailSource") or label)
       break
@@ -1254,7 +1321,7 @@ async def resolve_lora_sources(
   if isinstance(sha_result, Exception):
     sha_value = None
     civitai_result: dict[str, Any] = _failure(
-      SourceRequestError("Failed to read the local LoRA file, so it cannot be queried on Civitai by SHA256")
+      SourceRequestError("Failed to read the local LoRA file, so Civitai cannot be queried")
     )
   else:
     sha_value = sha_result

@@ -597,6 +597,15 @@ async function copyText(value) {
   if (!copied) throw new Error("The browser denied clipboard access.");
 }
 
+function withoutShaLabel(value) {
+  return String(value ?? "")
+    .replace(/\bSHA-?256\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[:\s]+|[\s:]+$/g, "")
+    .trim();
+}
+
+
 function sourceLink(url, label) {
   const link = createElement("a", "astral-am-source-link", label || url);
   link.href = url;
@@ -8769,6 +8778,139 @@ class PromptBrowser {
   }
 }
 
+function loraDetailDefinition(label, value) {
+  const row = createElement("div", "astral-am-definition");
+  row.append(
+    createElement("span", "", label),
+    createElement("strong", "", value || "Unknown"),
+  );
+  return row;
+}
+
+
+class LoraDetailDialog {
+  constructor(browser) {
+    this.browser = browser;
+    this.item = null;
+    this.build();
+  }
+
+  build() {
+    const dialog = document.createElement("dialog");
+    dialog.className = "astral-am-lora-detail";
+    const shell = createElement("div", "astral-am-lora-detail-shell");
+    const header = createElement("header", "astral-am-lora-detail-header");
+    const title = createElement("div", "astral-am-lora-detail-title");
+    const close = createElement("button", "astral-am-icon-button", "×");
+    close.type = "button";
+    close.title = "Close preview";
+    close.addEventListener("click", () => dialog.close());
+    header.append(title, close);
+    const body = createElement("div", "astral-am-lora-detail-body");
+    const preview = createElement("div", "astral-am-lora-detail-preview");
+    const side = createElement("aside", "astral-am-lora-detail-side");
+    body.append(preview, side);
+    shell.append(header, body);
+    dialog.append(shell);
+    document.body.append(dialog);
+    registerLocalizationRoot(dialog);
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    this.dialog = dialog;
+    this.title = title;
+    this.preview = preview;
+    this.side = side;
+  }
+
+  open(item) {
+    this.item = item;
+    if (!this.dialog.open) this.dialog.showModal();
+    this.render();
+  }
+
+  render() {
+    const item = this.item;
+    if (!item) return;
+    const browser = this.browser;
+    const result = browser.results.get(item.file);
+    const loading = browser.loadingSources.has(item.file);
+    this.title.replaceChildren(
+      createElement("strong", "", item.name),
+      createElement(
+        "span",
+        "",
+        `${item.relativePath || item.file} · ${formatBytes(item.size)}`,
+      ),
+    );
+
+    const thumbnailUrl = result ? sourceThumbnailUrl(result, null) : "";
+    if (thumbnailUrl) {
+      const image = createElement("img", "astral-am-lora-detail-image");
+      image.src = thumbnailUrl;
+      image.alt = item.name;
+      image.decoding = "async";
+      image.addEventListener("error", () => {
+        image.replaceWith(
+          createElement("div", "astral-am-lora-detail-empty", "No preview"),
+        );
+      });
+      this.preview.replaceChildren(image);
+    } else {
+      this.preview.replaceChildren(
+        createElement(
+          "div",
+          "astral-am-lora-detail-empty",
+          loading ? "Checking..." : "No preview",
+        ),
+      );
+    }
+
+    const sources = createElement(
+      "div",
+      "astral-am-source-grid astral-am-lora-detail-sources",
+    );
+    sources.append(
+      browser.createSourceCard("civitai", "Civitai", item, result, loading),
+      browser.createSourceCard("huggingface", "Hugging Face", item, result, loading),
+      browser.createSourceCard("modelscope", "ModelScope", item, result, loading),
+    );
+
+    const fileSection = createElement("section", "astral-am-view-section");
+    fileSection.append(
+      createElement("h3", "", "Model file"),
+      loraDetailDefinition("Location", item.relativePath || item.file),
+      loraDetailDefinition("Size", formatBytes(item.size)),
+    );
+
+    const actions = createElement("div", "astral-am-lora-detail-actions");
+    const refresh = createElement(
+      "button",
+      "astral-am-button is-small",
+      "Refresh Sources",
+    );
+    refresh.type = "button";
+    refresh.disabled = loading;
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      await browser.queryFiles([item.file], true);
+      refresh.disabled = false;
+      this.render();
+    });
+    const insert = createElement(
+      "button",
+      "astral-am-button is-small",
+      "Add to Canvas",
+    );
+    insert.type = "button";
+    insert.addEventListener("click", () => browser.insertItemsToCanvas([item]));
+    actions.append(refresh, insert);
+
+    this.side.replaceChildren(sources, fileSection, actions);
+  }
+}
+
+
 class LoraSourceBrowser {
   constructor() {
     this.items = [];
@@ -8905,6 +9047,7 @@ class LoraSourceBrowser {
     this.summary = summary;
     this.status = status;
     this.list = list;
+    this.detailViewer = new LoraDetailDialog(this);
 
     search.addEventListener(
       "input",
@@ -9476,14 +9619,13 @@ class LoraSourceBrowser {
   }
 
   createRow(item) {
-    const row = createElement("article", "astral-am-lora-row");
+    const card = createElement("article", "astral-am-lora-row astral-am-lora-card");
     const key = loraSelectionKey(item);
-    row.dataset.loraKey = key;
+    card.dataset.loraKey = key;
     const selected = this.selected.has(key);
-    if (selected) row.classList.add("is-selected");
+    if (selected) card.classList.add("is-selected");
 
-    const content = createElement("div", "astral-am-lora-content");
-    const header = createElement("div", "astral-am-lora-header");
+    const select = createElement("label", "astral-am-lora-card-select");
     const checkbox = createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = selected;
@@ -9491,27 +9633,40 @@ class LoraSourceBrowser {
     checkbox.addEventListener("change", () => {
       if (checkbox.checked) this.selected.set(key, item);
       else this.selected.delete(key);
-      row.classList.toggle("is-selected", checkbox.checked);
+      card.classList.toggle("is-selected", checkbox.checked);
       this.updateSelectionButtons();
     });
+    select.append(checkbox);
 
-    const titleWrap = createElement("div", "astral-am-lora-title");
-    titleWrap.append(
-      createElement("strong", "", item.name),
-      createElement(
-        "span",
-        "",
-        `${item.relativePath || item.file} · ${formatBytes(item.size)}`,
-      ),
+    const result = this.results.get(item.file);
+    const loading = this.loadingSources.has(item.file);
+    const thumbnail = this.createCardThumbnail(item, result, loading);
+
+    const body = createElement("div", "astral-am-lora-card-body");
+    const title = createElement("strong", "astral-am-lora-card-title", item.name);
+    if (thumbnail) {
+      body.append(title);
+    } else {
+      const titleRow = createElement("div", "astral-am-lora-card-title-row");
+      titleRow.append(title, select);
+      body.append(titleRow);
+    }
+
+    const actions = createElement("div", "astral-am-lora-card-actions");
+    const details = createElement(
+      "button",
+      "astral-am-button is-small",
+      "Details",
     );
-    const rowActions = createElement("div", "astral-am-lora-row-actions");
+    details.type = "button";
+    details.addEventListener("click", () => this.detailViewer.open(item));
     const refresh = createElement(
       "button",
       "astral-am-button is-small",
-      this.loadingSources.has(item.file) ? "Checking..." : "Refresh Sources",
+      loading ? "Checking..." : "Refresh Sources",
     );
     refresh.type = "button";
-    refresh.disabled = this.loadingSources.has(item.file);
+    refresh.disabled = loading;
     refresh.title = "Query Civitai, Hugging Face, and ModelScope again.";
     refresh.addEventListener("click", () => void this.queryFiles([item.file], true));
     const insert = createElement(
@@ -9522,49 +9677,44 @@ class LoraSourceBrowser {
     insert.type = "button";
     insert.title = "Add to the current canvas using the official LoRA Loader node.";
     insert.addEventListener("click", () => this.insertItemsToCanvas([item]));
-    rowActions.append(refresh, insert);
-    const thumbnail = this.createThumbnail(item);
-    header.append(checkbox, titleWrap, rowActions);
+    actions.append(details, refresh, insert);
+    body.append(actions);
 
-    const sources = createElement("div", "astral-am-source-grid");
-    const result = this.results.get(item.file);
-    const loading = this.loadingSources.has(item.file);
-    sources.append(
-      this.createSourceCard("civitai", "Civitai", item, result, loading),
-      this.createSourceCard("huggingface", "Hugging Face", item, result, loading),
-      this.createSourceCard("modelscope", "ModelScope", item, result, loading),
-    );
-    content.append(header, sources);
-    row.classList.toggle("has-thumbnail", Boolean(thumbnail));
-    if (thumbnail) row.append(thumbnail);
-    row.append(content);
-    return row;
+    if (thumbnail) card.append(select, thumbnail);
+    card.append(body);
+    card.classList.toggle("no-thumbnail", !thumbnail);
+    return card;
   }
 
-  createThumbnail(item) {
-    const result = this.results.get(item.file);
-    const hasThumbnail = Boolean(
-      result?.thumbnailUrl || result?.thumbnailLocalUrl,
-    );
-    if (!showLoraThumbnails() || !result || result.error || !hasThumbnail) {
-      return null;
+  createCardThumbnail(item, result, loading) {
+    if (!showLoraThumbnails()) return null;
+    const button = createElement("button", "astral-am-lora-card-thumb");
+    button.type = "button";
+    button.title = "View Details";
+    button.addEventListener("click", () => this.detailViewer.open(item));
+    const thumbnailUrl = result ? sourceThumbnailUrl(result, null) : "";
+    if (thumbnailUrl) {
+      const image = createElement("img");
+      image.src = thumbnailUrl;
+      image.alt = `${item.name} preview`;
+      image.loading = "lazy";
+      image.decoding = "async";
+      image.addEventListener("error", () => {
+        image.replaceWith(
+          createElement("div", "astral-am-lora-thumb-empty", "No preview"),
+        );
+      });
+      button.append(image);
+    } else {
+      button.append(
+        createElement(
+          "div",
+          "astral-am-lora-thumb-empty",
+          loading ? "Checking..." : "No preview",
+        ),
+      );
     }
-    const wrapper = createElement("div", "astral-am-lora-thumbnail");
-    const image = createElement("img");
-    image.src = sourceThumbnailUrl(result, null);
-    image.alt = `${item.name} model thumbnail`;
-    image.loading = "lazy";
-    image.decoding = "async";
-    image.title = result.thumbnailSource
-      ? `${result.thumbnailSource} thumbnail`
-      : "LoRA thumbnail";
-    image.addEventListener("error", () => {
-      const row = wrapper.closest(".astral-am-lora-row");
-      row?.classList.remove("has-thumbnail");
-      wrapper.remove();
-    });
-    wrapper.append(image);
-    return wrapper;
+    return button;
   }
 
   createSourceCard(sourceName, label, item, result, loading) {
@@ -9579,7 +9729,7 @@ class LoraSourceBrowser {
         createElement(
           "span",
           "astral-am-source-mode",
-          exact ? "Exact SHA256 match" : "Name/metadata candidate",
+          exact ? "Exact match" : "Name/metadata candidate",
         ),
       );
     }
@@ -9594,7 +9744,13 @@ class LoraSourceBrowser {
       return card;
     }
     if (result.error) {
-      card.append(createElement("span", "astral-am-source-error", result.error));
+      card.append(
+        createElement(
+          "span",
+          "astral-am-source-error",
+          withoutShaLabel(result.error),
+        ),
+      );
       return card;
     }
     const source = result.sources?.[sourceName];
@@ -9603,7 +9759,13 @@ class LoraSourceBrowser {
       return card;
     }
     if (!source.ok) {
-      card.append(createElement("span", "astral-am-source-error", source.error || "Query failed"));
+      card.append(
+        createElement(
+          "span",
+          "astral-am-source-error",
+          withoutShaLabel(source.error || "Query failed"),
+        ),
+      );
       if (sourceName === "civitai") this.appendAggregateModelInfo(card, result, source);
       return card;
     }
@@ -9622,8 +9784,11 @@ class LoraSourceBrowser {
     }
     card.append(sourceLink(source.url, candidates[0].name || candidates[0].id));
     const primary = candidates[0];
-    const matchLabel =
-      primary.matchLabel || source.matchLabel || "Name candidate; not confirmed by file hash";
+    const matchLabel = withoutShaLabel(
+      primary.matchLabel ||
+        source.matchLabel ||
+        "Name candidate; not confirmed by file hash",
+    );
     card.append(
       createElement(
         "span",
@@ -9652,9 +9817,7 @@ class LoraSourceBrowser {
       createElement(
         "span",
         "",
-        recommendation?.text
-          ? `${recommendation.text}${recommendation.source ? ` · ${recommendation.source}` : ""}`
-          : "No reliable recommendation found",
+        recommendation?.text || "No reliable recommendation found",
       ),
     );
     card.append(strength);
