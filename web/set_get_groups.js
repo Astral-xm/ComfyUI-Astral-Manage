@@ -5,7 +5,7 @@ export const GET_GROUP_NODE = "AstralGetGroup";
 export const MAX_SET_PORTS = 30;
 export const MAX_GET_PORTS = 30;
 export const SET_GROUP_MIN_WIDTH = 80;
-export const GET_GROUP_MIN_WIDTH = 160;
+export const GET_GROUP_MIN_WIDTH = 80;
 export const NODE_PACKAGE_MODULE = "custom_nodes.ComfyUI-Astral-Manage";
 const ADD_SET_GROUP_MENU_LABEL = "Add SetGroup Node";
 const ADD_GET_GROUP_MENU_LABEL = "Add GetGroup Node";
@@ -131,6 +131,28 @@ function measureSlotLabelWidth(name) {
  *  minimum here used to make short labels swallow most of the node width. */
 function slotLabelHitWidth(name) {
   return Math.max(16, measureSlotLabelWidth(name) + 8);
+}
+
+
+/** Width the SetGroup card actually needs. The transparent area beyond the
+ *  labels still belongs to the node, and LiteGraph only moves nodes whose
+ *  bounding-box centre is inside a group, so keeping spare width makes the
+ *  node refuse to move with its group. */
+function setGroupContentWidth(node) {
+  let labelWidth = 0;
+  for (const slot of node?.inputs || []) {
+    if (!slot || slot._astralSetPlaceholder) continue;
+    labelWidth = Math.max(labelWidth, measureSlotLabelWidth(slot.name));
+  }
+  return Math.max(
+    SET_GROUP_MIN_WIDTH,
+    Math.ceil(
+      SET_GROUP_PORT_X
+      + SET_GROUP_PORT_LABEL_OFFSET_X
+      + labelWidth
+      + 8,
+    ),
+  );
 }
 
 
@@ -332,6 +354,10 @@ function syncSetGroupSlotBounds(node) {
 function layoutSetGroupSlots(node) {
   const slotHeight = getNodeSlotHeight();
   const inputs = node.inputs || [];
+  if (Array.isArray(node.size)) {
+    const fitted = setGroupContentWidth(node);
+    if (Number(node.size[0]) !== fitted) node.size[0] = fitted;
+  }
   syncSetGetNodeHeight(node, inputs.length);
   inputs.forEach((input, index) => {
     input.pos = [
@@ -353,7 +379,15 @@ function layoutGetGroupSlots(node) {
   // which also fixes widths saved by older versions of this pack.
   if (typeof node?.contentWidth === "function" && Array.isArray(node.size)) {
     const fitted = node.contentWidth();
-    if (Number(node.size[0]) > fitted) node.size[0] = fitted;
+    const previousWidth = Number(node.size[0]) || 0;
+    if (previousWidth !== fitted) {
+      node.size[0] = fitted;
+      // The labels and brace are right-aligned, so trim the invisible left
+      // side and keep the visible edge where the user placed it.
+      if (Array.isArray(node.pos)) {
+        node.pos[0] = (Number(node.pos[0]) || 0) + previousWidth - fitted;
+      }
+    }
   }
   const width = Math.max(
     GET_GROUP_MIN_WIDTH,
@@ -1398,14 +1432,10 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
     }
   }
 
-  computeSize(candidateSize) {
-    const requestedWidth = Math.max(
-      0,
-      Number(candidateSize?.[0]) || 0,
-    );
+  computeSize() {
     const inputRows = Math.max(1, this.inputs?.length || 1);
     return [
-      Math.max(SET_GROUP_MIN_WIDTH, requestedWidth),
+      setGroupContentWidth(this),
       getSetGetNodeHeight(inputRows),
     ];
   }
@@ -1423,16 +1453,10 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
   }
 
   resizeToFitContent() {
-    const width = Math.max(
-      SET_GROUP_MIN_WIDTH,
-      Number(this.size?.[0]) || SET_GROUP_MIN_WIDTH,
-    );
-    const nextSize = this.computeSize([
-      width,
-      Math.max(1, Number(this.size?.[1]) || 0),
-    ]);
+    const nextSize = this.computeSize();
     if (typeof this.setSize === "function") this.setSize(nextSize);
     else this.size = nextSize;
+    layoutSetGroupSlots(this);
   }
 
   onAdded() {
