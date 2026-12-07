@@ -687,6 +687,7 @@ def build_prompt_processor_attachments(
 class AstralPromptProcessor:
   NAME = "Prompt Processor"
   CATEGORY = "Astral/Prompt"
+  SEARCH_ALIASES = ["astral"]
   DESCRIPTION = (
     "Node-local API or local GGUF prompt processor with a collapsible configuration "
     "panel, optional multi-turn history, system prompt and Skill input ports."
