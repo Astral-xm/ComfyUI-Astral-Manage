@@ -1,6 +1,7 @@
 class AstralPrompt:
   NAME = "System Prompt"
   CATEGORY = "Astral/Prompt"
+  SEARCH_ALIASES = ["astral"]
   DESCRIPTION = (
     "A saved system prompt placed on the canvas. The title and prompt widgets "
     "are filled by the frontend, and the prompt is returned as STRING."

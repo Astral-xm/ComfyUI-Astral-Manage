@@ -1,6 +1,7 @@
 class AstralStringModeSelector:
   NAME = "String Mode Selector"
   CATEGORY = "Astral/Utilities"
+  SEARCH_ALIASES = ["astral"]
   DESCRIPTION = (
     "Selects one titled prompt mode in the node UI and returns its prompt as "
     "a STRING without exposing an input port."
