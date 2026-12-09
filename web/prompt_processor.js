@@ -15,13 +15,13 @@ import {
   languageButtonTitle,
   localizeRoot,
   toggleLanguage,
-} from "./prompt_processor_i18n.js?v=20261204-2";
+} from "./prompt_processor_i18n.js?v=20261209-native";
 import { nextPromptProcessorSize } from "./prompt_processor_size.js?v=20261204-reorg";
 import { applyPromptProcessorPassThrough } from "./prompt_processor_passthrough.js?v=20261205-bypass";
 
 const NODE_TYPE = "Prompt Processor";
 const STYLE_URL =
-  "/extensions/ComfyUI-Astral-Manage/prompt_processor.css?v=20261204-narrow";
+  "/extensions/ComfyUI-Astral-Manage/prompt_processor.css?v=20261209-native";
 const CONTROL_WIDGET = "astral_prompt_processor_controls";
 const CONTROL_MIN_WIDTH = 220;
 const CONTROL_HEIGHT_MARGIN = 2;
@@ -75,10 +75,10 @@ const MEDIA_INPUT_KIND_ORDER = Object.freeze({
   audio: 2,
 });
 const TEXT_PORTS = Object.freeze({
-  systemPrompt: "system_prompt",
   skill: "skill",
   userPrompt: "user_prompt",
 });
+const LEGACY_SYSTEM_PROMPT_PORT = "system_prompt";
 const HIDDEN_WIDGETS = [
   "prompt_text",
   "chat_history",
@@ -122,6 +122,7 @@ const HIDDEN_WIDGETS = [
 ];
 const REQUIRED_WIDGETS = [
   "prompt_text",
+  "system_prompt",
   "chat_history",
   "conversations",
   "mode",
@@ -161,6 +162,19 @@ function markUserContent(element) {
   if (!element) return;
   element.setAttribute("translate", "no");
   element.classList.add("notranslate");
+}
+
+function disableSerialization(widget) {
+  if (!widget) return;
+  try {
+    Object.defineProperty(widget, "serialize", {
+      value: false,
+      writable: true,
+      configurable: true,
+    });
+  } catch {
+    widget.serialize = false;
+  }
 }
 
 function hideWidget(widget) {
@@ -594,7 +608,13 @@ function setupPromptProcessor(node) {
   if (!isPromptProcessorNode(node)) return false;
   if (typeof node.addDOMWidget !== "function") return false;
   const widgets = {};
-  for (const name of [...HIDDEN_WIDGETS, "mode", "multi_turn", "seed"]) {
+  for (const name of [
+    ...HIDDEN_WIDGETS,
+    "system_prompt",
+    "mode",
+    "multi_turn",
+    "seed",
+  ]) {
     widgets[name] = widgetByName(node, name);
   }
   for (const name of REQUIRED_WIDGETS) {
@@ -602,6 +622,17 @@ function setupPromptProcessor(node) {
   }
   installs.add(node);
   ensureStyles();
+  node.properties ||= {};
+  const widgetIndex = (name) =>
+    node.widgets.findIndex((widget) => widget?.name === name);
+  const newWidgetOrder =
+    widgetIndex("conversations") < widgetIndex("system_prompt") &&
+    widgetIndex("system_prompt") < widgetIndex("mode");
+  if (newWidgetOrder) {
+    node.properties.promptProcessorWidgetOrder = 2;
+  } else {
+    delete node.properties.promptProcessorWidgetOrder;
+  }
   for (const name of HIDDEN_WIDGETS) hideWidget(widgets[name]);
 
   const state = (node.__astralPromptProcessor = {
@@ -908,12 +939,13 @@ function setupPromptProcessor(node) {
 
   const applyPanelLayout = () => {
     if (!state.domWidget) return;
-    // The layout engine distributes the node body's free space between
-    // minHeight and maxHeight. A large maxHeight lets a manual vertical stretch
-    // grow the panel (and its conversation list) instead of leaving blank body.
+    // With every section collapsed the panel must not keep absorbing the node
+    // body: cap it at its content height so no empty block appears below the
+    // folded headers. While a section is open it may grow with the node.
+    const expanded = Object.values(state.sections).some(Boolean);
     state.domWidget.computeLayoutSize = () => ({
       minHeight: state.controlHeight,
-      maxHeight: 100000,
+      maxHeight: expanded ? 100000 : state.controlHeight,
       minWidth: CONTROL_MIN_WIDTH,
       maxWidth: 100000,
     });
@@ -958,7 +990,8 @@ function setupPromptProcessor(node) {
         CONTROL_MIN_WIDTH,
         Number(computed?.[0]) || 0,
       );
-      if (!forceContent) {
+      const expanded = Object.values(state.sections).some(Boolean);
+      if (!forceContent && expanded) {
         // Keep a stable minimum even when the size came from workflow data or
         // from the node being created before the panel existed.
         const width = Math.max(minimumWidth, currentWidth);
@@ -976,6 +1009,9 @@ function setupPromptProcessor(node) {
         }
         return;
       }
+      // With every section folded the node follows its content minimum exactly,
+      // so a workflow saved with a tall node cannot leave an empty panel block.
+      const contentHeight = expanded ? null : minimumHeight;
       // `computedHeight` is the height the layout engine allocated before this
       // pass; the minimum is only a fallback. Using the freshly measured
       // minimum here would treat all previous panel height as fixed chrome and
@@ -983,9 +1019,8 @@ function setupPromptProcessor(node) {
       const allocated =
         Number(state.domWidget.computedHeight) || previousMinimum;
       const base = Math.max(40, currentHeight - allocated);
-      const contentHeight = Math.max(base + measured, minimumHeight);
       const [width, height] = nextPromptProcessorSize({
-        content: contentHeight,
+        content: contentHeight ?? Math.max(base + measured, minimumHeight),
         minimumWidth,
         currentWidth,
         force: true,
@@ -1245,7 +1280,7 @@ function setupPromptProcessor(node) {
     llmSection.note.textContent = localName || "Not configured";
     chatSection.note.textContent =
       `${state.conversation.messages.length} messages`;
-    hint.textContent = "System prompt and Skill come from the input ports.";
+    hint.textContent = "System prompt is above Service.";
   };
 
   const fillSelect = (select, items, selectedValue, emptyLabel, labelKey) => {
@@ -1416,7 +1451,7 @@ function setupPromptProcessor(node) {
     portNote.textContent = linkedPrompt
       ? "Messages come from the linked user prompt input."
       : skillLinked()
-        ? "System prompt and Skill come from the input ports."
+        ? "Skill comes from the linked Skill input."
         : "Skill is optional; connect a loader to add Skill instructions.";
     fitControlHeight();
   };
@@ -1725,6 +1760,9 @@ function setupPromptProcessor(node) {
     // bridge writes y/width onto the real widget there and collapses it.
     surfaces: { canvas: "shown", vueNode: "never", panel: "never" },
   });
+  // DOM widgets are layout-only: keep them out of widgets_values so saved
+  // workflows and older positional widget values stay aligned.
+  disableSerialization(state.domWidget);
   applyPanelLayout();
   if (state.domWidget.element) {
     state.domWidget.element.parentElement?.classList.add(
@@ -1852,12 +1890,54 @@ function setupPromptProcessor(node) {
     }
   };
 
+  const sourceSystemPromptText = (source) => {
+    const items = Array.isArray(source?.widgets) ? source.widgets : [];
+    const preferred = items.find((entry) =>
+      ["prompt", "text", "string", "value"].includes(
+        String(entry?.name || ""),
+      ),
+    );
+    const value =
+      preferred?.value ??
+      items.find((entry) => typeof entry?.value === "string")?.value;
+    return typeof value === "string" ? value : "";
+  };
+
+  const migrateLegacySystemPrompt = () => {
+    const linkRef = node.__astralLegacySystemPromptLink;
+    if (linkRef == null) return;
+    delete node.__astralLegacySystemPromptLink;
+    const link = graphLink(node, linkRef);
+    const originId = Array.isArray(link)
+      ? link[1]
+      : link?.originId ?? link?.origin_id;
+    const source = (node.graph?._nodes || []).find(
+      (entry) => String(entry?.id) === String(originId),
+    );
+    const text = sourceSystemPromptText(source);
+    const slot = (node.inputs || []).findIndex(
+      (entry) => entry?.name === LEGACY_SYSTEM_PROMPT_PORT,
+    );
+    if (
+      slot >= 0 &&
+      node.inputs[slot]?.link != null &&
+      typeof node.disconnectInput === "function"
+    ) {
+      node.disconnectInput(slot);
+    }
+    if (text.trim() && !String(widgets.system_prompt?.value || "").trim()) {
+      syncWidget(node, widgets.system_prompt, text);
+    }
+    node.graph?.setDirtyCanvas?.(true, true);
+  };
+
   const originalConfigure = node.onConfigure;
   const wrappedConfigure = function () {
     const result = originalConfigure?.apply(this, arguments);
     window.setTimeout(() => {
       state.restoreSections?.();
       syncControlsFromWidgets();
+      migrateLegacySystemPrompt();
       syncCatalogSelects();
       syncPortState();
       renderSessions();
@@ -2008,10 +2088,47 @@ app.registerExtension({
     if (!nodeType.prototype.__astralPromptProcessorConfigureWrapped) {
       const originalConfigure = nodeType.prototype.configure;
       nodeType.prototype.configure = function (info) {
+        // system_prompt moved from the end of the widget list to the row above
+        // mode. Saved workflows store widget values positionally, so map them
+        // by name from the old order (system_prompt last) to the current order.
+        // Workflows saved with the new order carry the marker and are skipped.
+        if (
+          info &&
+          Array.isArray(info.widgets_values) &&
+          info.properties?.promptProcessorWidgetOrder !== 2 &&
+          Array.isArray(this.widgets)
+        ) {
+          const names = this.widgets.map((widget) => widget?.name).filter(Boolean);
+          const values = info.widgets_values;
+          if (names.includes("system_prompt")) {
+            const oldNames = names.filter((name) => name !== "system_prompt");
+            if (values.length === names.length) {
+              oldNames.push("system_prompt");
+              const byName = new Map(
+                oldNames.map((name, index) => [name, values[index]]),
+              );
+              info.widgets_values = names.map((name) => byName.get(name));
+            } else if (values.length === names.length - 1) {
+              const byName = new Map(
+                oldNames.map((name, index) => [name, values[index]]),
+              );
+              info.widgets_values = names.map((name) =>
+                name === "system_prompt" ? "" : byName.get(name),
+              );
+            }
+          }
+        }
         if (info && Array.isArray(info.inputs) && Array.isArray(this.inputs)) {
           const saved = new Map();
           for (const item of info.inputs) {
             if (item?.name) saved.set(String(item.name), item);
+          }
+          // Older workflows linked the system prompt through an input port. The
+          // port is a panel textarea now, so remember the link and migrate its
+          // text after the graph has finished configuring.
+          const legacySystem = saved.get(LEGACY_SYSTEM_PROMPT_PORT);
+          if (legacySystem?.link != null) {
+            this.__astralLegacySystemPromptLink = legacySystem.link;
           }
           info.inputs = this.inputs.map(
             (slot) =>

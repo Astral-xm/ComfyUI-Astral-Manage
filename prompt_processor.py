@@ -14,6 +14,50 @@ from typing import Any
 
 API_PROFILE_LIMIT = 5
 MAX_PROMPT_PROCESSOR_HISTORY_ROUNDS = 50
+# Widgets rendered by the node's own DOM panel. Marking them "advanced" keeps
+# them out of the Vue node/search preview and the properties sidebar while the
+# legacy canvas still lays them out (the frontend hides them there).
+PANEL_WIDGETS = {
+  "prompt_text",
+  "chat_history",
+  "conversations",
+  "api_profiles",
+  "api_active",
+  "api_temperature",
+  "api_max_tokens",
+  "api_top_p",
+  "api_frequency_penalty",
+  "api_presence_penalty",
+  "api_response_format",
+  "api_reasoning_effort",
+  "api_history_rounds",
+  "local_model",
+  "local_vision_model",
+  "local_n_ctx",
+  "local_n_batch",
+  "local_n_ubatch",
+  "local_max_tokens",
+  "local_max_rounds",
+  "local_temperature",
+  "local_top_p",
+  "local_top_k",
+  "local_min_p",
+  "local_repeat_penalty",
+  "local_frequency_penalty",
+  "local_presence_penalty",
+  "local_gpu_layers",
+  "local_threads",
+  "local_max_image_edge",
+  "local_image_jpeg_quality",
+  "local_context_checkpoints",
+  "local_flash_attention",
+  "local_kv_cache_k",
+  "local_kv_cache_v",
+  "local_reasoning_effort",
+  "local_enable_thinking",
+  "local_use_mmap",
+  "clear_vram",
+}
 EMPTY_PROMPT_PROCESSOR_HISTORY = '{"version":1,"skill":"","messages":[]}'
 EMPTY_API_PROFILES = "[]"
 EMPTY_PROMPT_PROCESSOR_CONVERSATIONS = '{"version":1,"active":0,"items":[]}'
@@ -314,7 +358,7 @@ def _prompt_processor_api_config(
       "seed": seed,
       "responseFormat": _text(api_response_format) or "default",
       "reasoningEffort": _text(api_reasoning_effort) or "default",
-      # The node supplies its own system prompt through the input port.
+      # The node supplies its own system prompt from the panel field.
       "systemPrompt": "",
     }
   )
@@ -690,12 +734,12 @@ class AstralPromptProcessor:
   SEARCH_ALIASES = ["astral"]
   DESCRIPTION = (
     "Node-local API or local GGUF prompt processor with a collapsible configuration "
-    "panel, optional multi-turn history, system prompt and Skill input ports."
+    "panel, optional multi-turn history, a system prompt field and a Skill input port."
   )
 
   @classmethod
   def INPUT_TYPES(cls):
-    return {
+    types = {
       "required": {
         "prompt_text": (
           "STRING",
@@ -719,6 +763,14 @@ class AstralPromptProcessor:
             "default": EMPTY_PROMPT_PROCESSOR_CONVERSATIONS,
             "multiline": True,
             "tooltip": "Conversation list saved by the node panel with the workflow.",
+          },
+        ),
+        "system_prompt": (
+          "STRING",
+          {
+            "default": "",
+            "multiline": True,
+            "tooltip": "Optional system prompt placed before the built-in instructions; Skill text follows it.",
           },
         ),
         "mode": (
@@ -917,13 +969,6 @@ class AstralPromptProcessor:
             "tooltip": "Linked text overrides the message typed in the chat panel.",
           },
         ),
-        "system_prompt": (
-          "STRING",
-          {
-            "forceInput": True,
-            "tooltip": "Linked system prompt prepended to the built-in instructions.",
-          },
-        ),
         "skill": (
           "QWEN_TE_SKILL",
           {
@@ -947,6 +992,17 @@ class AstralPromptProcessor:
         "audio_3": ("AUDIO",),
       },
     }
+    for section in ("required", "optional"):
+      for name, spec in types.get(section, {}).items():
+        if (
+          name in PANEL_WIDGETS
+          and isinstance(spec, tuple)
+          and len(spec) > 1
+          and isinstance(spec[1], dict)
+        ):
+          spec[1]["advanced"] = True
+          spec[1]["hidden"] = True
+    return types
 
   RETURN_TYPES = ("STRING", "STRING", "STRING", "STRING")
   RETURN_NAMES = ("prompt", "reply", "chat_history", "report")
@@ -997,7 +1053,7 @@ class AstralPromptProcessor:
     api_response_format="default",
     api_reasoning_effort="default",
     api_history_rounds=12,
-    system_prompt=None,
+    system_prompt="",
     skill=None,
     user_prompt=None,
     image=None,
