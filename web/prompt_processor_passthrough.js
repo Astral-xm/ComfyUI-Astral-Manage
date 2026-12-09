@@ -3,7 +3,7 @@
  *  When a Prompt Processor is bypassed (mode 4) or muted (mode 2), ComfyUI
  *  omits it from the API prompt and resolves its outputs through the generic
  *  bypass rules. That routes "prompt" to the first matching STRING input
- *  (system_prompt) and mutes produce nothing at all. Redirect every downstream
+ *  (user_prompt) and mutes produce nothing at all. Redirect every downstream
  *  link of the "prompt" output to the source of the linked "user_prompt"
  *  input instead, so a skipped processor still hands the user prompt to the
  *  next node.
