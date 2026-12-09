@@ -5,7 +5,7 @@ import hashlib
 import os
 import re
 import shutil
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 
@@ -35,23 +35,6 @@ class ModelPathError(ValueError):
 
 class RecycleBinError(OSError):
   pass
-
-
-class DuplicateScanCancelled(Exception):
-  pass
-
-
-def _raise_if_cancelled(cancel_callback: Callable[[], bool] | None) -> None:
-  if cancel_callback is not None and cancel_callback():
-    raise DuplicateScanCancelled("Duplicate model scan cancelled")
-
-
-def _report_progress(
-  progress_callback: Callable[[dict[str, Any]], None] | None,
-  **updates: Any,
-) -> None:
-  if progress_callback is not None:
-    progress_callback(updates)
 
 
 def _path_inside(root: str, target: str) -> bool:
@@ -834,185 +817,15 @@ def list_model_directories(
   }
 
 
-def _sha256(
-  path: str,
-  *,
-  progress_callback: Callable[[int], None] | None = None,
-  cancel_callback: Callable[[], bool] | None = None,
-) -> str:
+def _sha256(path: str) -> str:
   digest = hashlib.sha256()
   with open(path, "rb") as source:
     while True:
-      _raise_if_cancelled(cancel_callback)
       chunk = source.read(4 * 1024 * 1024)
       if not chunk:
         break
       digest.update(chunk)
-      if progress_callback is not None:
-        progress_callback(len(chunk))
   return digest.hexdigest()
-
-
-def scan_duplicate_models(
-  categories: list[dict[str, Any]],
-  *,
-  category_filter: str = "",
-  progress_callback: Callable[[dict[str, Any]], None] | None = None,
-  cancel_callback: Callable[[], bool] | None = None,
-) -> dict[str, Any]:
-  by_size: dict[int, list[dict[str, Any]]] = {}
-  scanned = 0
-  for item in _iter_configured_files(categories, category_filter=category_filter):
-    _raise_if_cancelled(cancel_callback)
-    scanned += 1
-    if item["size"] <= 0:
-      continue
-    by_size.setdefault(int(item["size"]), []).append(item)
-    _report_progress(
-      progress_callback,
-      phase="discovering",
-      scannedFiles=scanned,
-      hashedFiles=0,
-      hashedBytes=0,
-      currentFile={
-        "category": item["category"],
-        "relativePath": item["relativePath"],
-        "name": item["name"],
-        "size": item["size"],
-        "bytesRead": 0,
-      },
-    )
-
-  candidates = [
-    candidate
-    for same_size in by_size.values()
-    if len(same_size) >= 2
-    for candidate in same_size
-  ]
-  total_files_to_hash = len(candidates)
-  total_bytes_to_hash = sum(int(item["size"]) for item in candidates)
-  _report_progress(
-    progress_callback,
-    phase="hashing",
-    scannedFiles=scanned,
-    totalFilesToHash=total_files_to_hash,
-    totalBytesToHash=total_bytes_to_hash,
-    hashedFiles=0,
-    hashedBytes=0,
-    failedFiles=0,
-    currentFile=None,
-  )
-
-  groups: list[dict[str, Any]] = []
-  hashed_files = 0
-  hashed_bytes = 0
-  failed_files = 0
-  for size, candidates in by_size.items():
-    if len(candidates) < 2:
-      continue
-    by_hash: dict[str, list[dict[str, Any]]] = {}
-    for candidate in candidates:
-      _raise_if_cancelled(cancel_callback)
-      hashed_files += 1
-      current_file = {
-        "category": candidate["category"],
-        "relativePath": candidate["relativePath"],
-        "name": candidate["name"],
-        "size": candidate["size"],
-        "bytesRead": 0,
-      }
-      _report_progress(
-        progress_callback,
-        phase="hashing",
-        hashedFiles=hashed_files - 1,
-        hashedBytes=hashed_bytes,
-        failedFiles=failed_files,
-        currentFile=current_file,
-      )
-
-      def file_progress(byte_count: int) -> None:
-        nonlocal hashed_bytes
-        hashed_bytes += byte_count
-        current_file["bytesRead"] = int(current_file["bytesRead"]) + byte_count
-        _report_progress(
-          progress_callback,
-          phase="hashing",
-          hashedFiles=hashed_files - 1,
-          hashedBytes=hashed_bytes,
-          failedFiles=failed_files,
-          currentFile=current_file,
-        )
-
-      try:
-        digest = _sha256(
-          candidate["absolutePath"],
-          progress_callback=file_progress,
-          cancel_callback=cancel_callback,
-        )
-      except OSError:
-        failed_files += 1
-        _report_progress(
-          progress_callback,
-          phase="hashing",
-          hashedFiles=hashed_files,
-          hashedBytes=hashed_bytes,
-          failedFiles=failed_files,
-          currentFile=current_file,
-        )
-        continue
-      by_hash.setdefault(digest, []).append(candidate)
-      _report_progress(
-        progress_callback,
-        phase="hashing",
-        hashedFiles=hashed_files,
-        hashedBytes=hashed_bytes,
-        failedFiles=failed_files,
-        currentFile=current_file,
-      )
-    for digest, matches in by_hash.items():
-      if len(matches) < 2:
-        continue
-      matches.sort(
-        key=lambda item: (
-          item["category"].casefold(),
-          item["relativePath"].casefold(),
-        )
-      )
-      groups.append(
-        {
-          "sha256": digest,
-          "size": size,
-          "items": matches,
-        }
-      )
-  groups.sort(
-    key=lambda group: (
-      -int(group["size"]) * (len(group["items"]) - 1),
-      group["sha256"],
-    )
-  )
-  reclaimable = sum(
-    int(group["size"]) * (len(group["items"]) - 1)
-    for group in groups
-  )
-  _report_progress(
-    progress_callback,
-    phase="finalizing",
-    hashedFiles=hashed_files,
-    hashedBytes=hashed_bytes,
-    failedFiles=failed_files,
-    currentFile=None,
-  )
-  return {
-    "groups": groups,
-    "groupCount": len(groups),
-    "fileCount": sum(len(group["items"]) for group in groups),
-    "reclaimableBytes": reclaimable,
-    "scannedFiles": scanned,
-    "hashedFiles": hashed_files,
-    "hashedBytes": hashed_bytes,
-    "failedFiles": failed_files,
-  }
 
 
 class _SHFILEOPSTRUCTW(ctypes.Structure):
@@ -1200,32 +1013,5 @@ def recycle_model_files(
     "category": category_name,
     "items": selected,
     "count": len(selected),
-    "recycled": True,
-  }
-
-
-def recycle_model_file(
-  categories: list[dict[str, Any]],
-  category_name: str,
-  root_index: int,
-  relative_path: str,
-  *,
-  confirm: bool,
-  recycle_function: Any = None,
-) -> dict[str, Any]:
-  result = recycle_model_files(
-    categories,
-    category_name,
-    [{"rootIndex": root_index, "relativePath": relative_path}],
-    confirm=confirm,
-    recycle_function=recycle_function,
-  )
-  item = result["items"][0]
-  return {
-    "ok": True,
-    "category": category_name,
-    "rootIndex": int(root_index),
-    "relativePath": normalize_relative_path(relative_path),
-    "absolutePath": item["absolutePath"],
     "recycled": True,
   }

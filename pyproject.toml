@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-astral-manage"
 version = "0.10.0"
-description = "ComfyUI node pack for LoRA stacks, prompt handling, media and model management, and workflow utilities."
+description = "ComfyUI node pack for LoRA stacks, prompt handling, media management, and workflow utilities."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
@@ -42,7 +42,6 @@ py-modules = [
   "asset_library",
   "chat_service",
   "civitai_info",
-  "duplicate_scan",
   "local_llm_service",
   "lora_source_cache",
   "model_card_info",

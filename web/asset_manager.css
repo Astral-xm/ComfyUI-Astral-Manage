@@ -756,66 +756,10 @@
 .astral-am-template-list,
 .astral-am-skill-list,
 .astral-am-skill-tag-list,
-.astral-am-duplicate-groups,
 .astral-am-missing-list,
 .astral-am-workspace-list {
   overflow-anchor: none;
   scrollbar-gutter: stable;
-}
-
-.astral-am-duplicate-progress {
-  display: grid;
-  flex: 0 0 auto;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid rgba(93, 155, 210, 0.3);
-  border-radius: 8px;
-  background: rgba(44, 88, 123, 0.12);
-}
-
-.astral-am-duplicate-progress[hidden] {
-  display: none;
-}
-
-.astral-am-duplicate-progress progress {
-  width: 100%;
-  height: 10px;
-  overflow: hidden;
-  border: 1px solid rgba(115, 169, 209, 0.3);
-  border-radius: 999px;
-  background: #10151b;
-  color: #65a9dd;
-  accent-color: #65a9dd;
-}
-
-.astral-am-duplicate-progress progress::-webkit-progress-bar {
-  border-radius: 999px;
-  background: #10151b;
-}
-
-.astral-am-duplicate-progress progress::-webkit-progress-value {
-  border-radius: 999px;
-  background: linear-gradient(90deg, #467eaa, #6eb7e8);
-}
-
-.astral-am-duplicate-progress progress::-moz-progress-bar {
-  border-radius: 999px;
-  background: linear-gradient(90deg, #467eaa, #6eb7e8);
-}
-
-.astral-am-duplicate-progress-text {
-  color: #c7dced;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.astral-am-duplicate-current-file {
-  min-height: 16px;
-  overflow: hidden;
-  color: #879caf;
-  font: 11px/1.45 Consolas, "SFMono-Regular", monospace;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .astral-am-check {
@@ -1364,9 +1308,8 @@ button.astral-am-workspace-item:hover {
   overflow: hidden;
 }
 
-/* The LoRA browser is embedded inside the Models pane, which already supplies
- * the page padding. Without this the nested pane adds a second 20px inset and
- * its toolbar no longer lines up with the LoRA Management tabs. */
+/* The LoRA browser is embedded inside the Model pane, which already supplies
+ * the page padding. Without this the nested pane adds a second 20px inset. */
 .astral-am-models-pane .astral-am-loras-pane {
   padding: 0;
 }
@@ -1489,48 +1432,6 @@ button.astral-am-workspace-item:hover {
   gap: 7px;
 }
 
-.astral-am-model-row,
-.astral-am-duplicate-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 7px;
-  background: #1b2027;
-}
-
-.astral-am-model-row-main {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.astral-am-model-row-main strong,
-.astral-am-model-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.astral-am-model-row-main strong {
-  color: #edf3f9;
-}
-
-.astral-am-model-path {
-  color: #8496a9;
-  font-size: 11px;
-}
-
-.astral-am-model-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 5px;
-}
-
 .astral-am-button.is-danger {
   border-color: rgba(205, 92, 92, 0.42);
   background: rgba(133, 49, 49, 0.32);
@@ -1539,46 +1440,6 @@ button.astral-am-workspace-item:hover {
 
 .astral-am-button.is-danger:hover:not(:disabled) {
   background: rgba(160, 54, 54, 0.46);
-}
-
-.astral-am-duplicate-groups {
-  display: grid;
-  flex: 1 1 auto;
-  gap: 10px;
-  min-height: 0;
-  overflow: auto;
-}
-
-.astral-am-duplicate-group {
-  display: grid;
-  gap: 7px;
-  padding: 10px;
-  border: 1px solid rgba(224, 176, 88, 0.24);
-  border-radius: 8px;
-  background: rgba(108, 78, 28, 0.08);
-}
-
-.astral-am-duplicate-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 7px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.astral-am-duplicate-heading {
-  display: grid;
-  gap: 1px;
-}
-
-.astral-am-duplicate-heading strong {
-  color: #f1e3c4;
-}
-
-.astral-am-duplicate-size {
-  color: #d9bd86;
-  font-size: 11px;
 }
 
 .astral-am-missing-list {
@@ -4518,20 +4379,10 @@ button.astral-am-workspace-item:hover {
 
   .astral-am-prompt-header,
   .astral-am-prompt-footer,
-  .astral-am-duplicate-header,
   .astral-am-missing-header,
   .astral-am-missing-candidate {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .astral-am-model-row,
-  .astral-am-duplicate-row {
-    grid-template-columns: 1fr;
-  }
-
-  .astral-am-model-actions {
-    justify-content: flex-start;
   }
 
   .astral-am-missing-actions {

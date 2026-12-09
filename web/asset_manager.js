@@ -27,7 +27,7 @@ import {
 } from "./astral_shortcuts.js";
 
 const STYLE_URL =
-  "/extensions/ComfyUI-Astral-Manage/asset_manager.css?v=20261204-viewer-nav";
+  "/extensions/ComfyUI-Astral-Manage/asset_manager.css?v=20261209-lora-tab";
 const PROMPT_PAGE_SIZE = 60;
 const ASSET_PAGE_SIZE = 60;
 const LORA_PAGE_SIZE = 40;
@@ -35,7 +35,6 @@ const MAX_LORA_CANVAS_BATCH = 10;
 const MAX_CHAT_ATTACHMENTS = 30;
 const SOURCE_CHUNK_SIZE = 6;
 const ASSET_OPERATION_CHUNK_SIZE = 500;
-const DUPLICATE_SCAN_POLL_MS = 1000;
 const THUMBNAIL_PREFERENCE = "assets-astral.show-lora-thumbnails";
 const WINDOW_VIEWPORT_MARGIN = 18;
 const AUTO_LOAD_BOTTOM_THRESHOLD = 96;
@@ -343,16 +342,6 @@ function formatBytes(value) {
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
-}
-
-function formatDuration(value) {
-  const seconds = Math.max(0, Number(value) || 0);
-  if (seconds < 60) return `${Math.ceil(seconds)} sec`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.ceil(seconds % 60);
-  if (minutes < 60) return `${minutes} min ${remainder} sec`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours} h ${minutes % 60} min`;
 }
 
 function formatDate(value) {
@@ -10325,95 +10314,23 @@ class ModelManagerBrowser {
   constructor(root, loraBrowser) {
     this.root = root;
     this.loraBrowser = loraBrowser;
-    this.categories = [];
-    this.categoriesPromise = null;
-    this.mode = "loras";
-    this.duplicateResult = null;
     this.missingModelResult = null;
     this.missingModelScanned = false;
     this.missingModelScanToken = 0;
     this.autoFillMissingModels = false;
     this.lorasLoaded = false;
-    this.scanTaskId = null;
-    this.scanPollTimer = null;
-    this.scanPollGeneration = 0;
-    this.scanPollFailures = 0;
     this.build();
   }
 
   build() {
     const section = createElement("section", "astral-am-pane astral-am-models-pane");
-    const modeTabs = createElement("nav", "astral-am-subtabs");
-    modeTabs.setAttribute("aria-label", "Model management tools");
-    this.loraModeButton = createElement("button", "astral-am-subtab is-active", "LoRA Management");
-    this.duplicateModeButton = createElement("button", "astral-am-subtab", "Duplicate Model Cleanup");
-    this.duplicateModeButton.type = "button";
-    this.loraModeButton.type = "button";
-    modeTabs.append(this.loraModeButton, this.duplicateModeButton);
-
-    this.duplicatePane = this.buildDuplicatePane();
     // The missing-model pane has no tab: the sidebar hover shortcut drives it
     // and reads its status text. It stays hidden inside the manager.
     this.missingModelPane = this.buildMissingModelPane();
     this.loraPane = createElement("div", "astral-am-model-tool is-active");
     this.loraPane.append(this.loraBrowser.element);
-    section.append(
-      modeTabs,
-      this.loraPane,
-      this.duplicatePane,
-      this.missingModelPane,
-    );
+    section.append(this.loraPane, this.missingModelPane);
     this.element = section;
-
-    this.duplicateModeButton.addEventListener("click", () => this.setMode("duplicates"));
-    this.loraModeButton.addEventListener("click", () => this.setMode("loras"));
-  }
-
-  buildDuplicatePane() {
-    const pane = createElement("div", "astral-am-model-tool");
-    pane.hidden = true;
-    const toolbar = createElement("div", "astral-am-toolbar");
-    const scope = createCustomDropdown("astral-am-category-dropdown");
-    scope.element.setAttribute("aria-label", "Duplicate scan scope");
-    const scan = createElement("button", "astral-am-button is-primary", "Scan Duplicate Models");
-    scan.type = "button";
-    const cancel = createElement("button", "astral-am-button is-danger", "Cancel Scan");
-    cancel.type = "button";
-    cancel.hidden = true;
-    toolbar.append(scope.element, scan, cancel);
-
-    const note = createElement(
-      "p",
-      "astral-am-note",
-      "Group files by size, then calculate SHA256. Deleting only moves regular model files to the Windows Recycle Bin after confirmation; model directories are never removed.",
-    );
-    const status = createElement("div", "astral-am-status");
-    const progress = createElement("div", "astral-am-duplicate-progress");
-    progress.hidden = true;
-    const progressBar = document.createElement("progress");
-    progressBar.max = 1;
-    progressBar.value = 0;
-    progressBar.setAttribute("aria-label", "Duplicate model scan progress");
-    const progressText = createElement("div", "astral-am-duplicate-progress-text");
-    const currentFile = createElement("div", "astral-am-duplicate-current-file");
-    progress.append(progressBar, progressText, currentFile);
-    const summary = createElement("div", "astral-am-summary");
-    const groups = createElement("div", "astral-am-duplicate-groups");
-    pane.append(toolbar, note, status, progress, summary, groups);
-
-    this.duplicateScope = scope;
-    this.scanButton = scan;
-    this.cancelScanButton = cancel;
-    this.duplicateStatus = status;
-    this.duplicateProgress = progress;
-    this.duplicateProgressBar = progressBar;
-    this.duplicateProgressText = progressText;
-    this.duplicateCurrentFile = currentFile;
-    this.duplicateSummary = summary;
-    this.duplicateGroups = groups;
-    scan.addEventListener("click", () => void this.scanDuplicates());
-    cancel.addEventListener("click", () => void this.cancelDuplicateScan());
-    return pane;
   }
 
   buildMissingModelPane() {
@@ -10464,16 +10381,6 @@ class ModelManagerBrowser {
       this.autoFillMissingModels = autoFillCheckbox.checked;
     });
     return pane;
-  }
-
-  setDuplicateStatus(message, kind = "") {
-    updateStatusPreservingScroll(
-      this.duplicateStatus,
-      message,
-      kind,
-      this.duplicateGroups,
-      "data-duplicate-sha",
-    );
   }
 
   setMissingModelStatus(message, kind = "") {
@@ -11048,521 +10955,13 @@ class ModelManagerBrowser {
     return true;
   }
 
-  setMode(mode) {
-    this.mode = mode;
-    this.duplicatePane.hidden = mode !== "duplicates";
-    this.duplicatePane.classList.toggle("is-active", mode === "duplicates");
-    this.loraPane.hidden = mode !== "loras";
-    this.loraPane.classList.toggle("is-active", mode === "loras");
-    this.duplicateModeButton.classList.toggle("is-active", mode === "duplicates");
-    this.loraModeButton.classList.toggle("is-active", mode === "loras");
-    if (mode === "loras" && !this.lorasLoaded) {
-      this.lorasLoaded = true;
-      void Promise.all([
-        this.loraBrowser.loadTree(),
-        this.loraBrowser.load(true),
-      ]);
-    }
-    if (mode === "duplicates") {
-      void this.loadCategories().then(() => this.resumeDuplicateScan());
-    }
-  }
-
   async load(reset = false, preserveScroll = false) {
-    if (this.mode === "duplicates") {
-      await this.loadCategories();
-      await this.resumeDuplicateScan();
-    }
     if (!this.lorasLoaded || reset) {
       this.lorasLoaded = true;
       await Promise.all([
         this.loraBrowser.loadTree(),
         this.loraBrowser.load(true, preserveScroll),
       ]);
-    }
-  }
-
-  async loadCategories() {
-    if (this.categoriesPromise) return this.categoriesPromise;
-    this.categoriesPromise = fetchJson("/assets-astral/models/categories")
-      .then((payload) => {
-        const rawCategories = Array.isArray(payload?.categories)
-          ? payload.categories
-          : [];
-        const uniqueCategories = new Map();
-        for (const category of rawCategories) {
-          if (!isPhysicalModelCategory(category)) continue;
-          const key = String(category?.name || "")
-            .trim()
-            .toLocaleLowerCase();
-          if (!key || uniqueCategories.has(key)) continue;
-          uniqueCategories.set(key, category);
-        }
-        this.categories = [...uniqueCategories.values()];
-        this.updateDuplicateScopes();
-        if (!this.categories.length) {
-          this.setDuplicateStatus("ComfyUI did not return any model categories to clean up.", "error");
-        }
-        return this.categories;
-      })
-      .catch((error) => {
-        this.categoriesPromise = null;
-        this.setDuplicateStatus(`Failed to read model categories: ${error.message || error}`, "error");
-        return [];
-      });
-    return this.categoriesPromise;
-  }
-
-  updateDuplicateScopes() {
-    const previous = this.duplicateScope.value;
-    this.duplicateScope.setOptions(
-      [
-        { value: "", label: "All Categories" },
-        ...this.categories.map((category) => ({
-          value: category.name,
-          label: category.name,
-          title: category.name,
-        })),
-      ],
-      previous,
-    );
-  }
-
-  async recycleModel(item) {
-    const label = `${item.category} / ${item.relativePath}`;
-    const confirmed = await showAstralConfirm({
-      title: "Move Model to Recycle Bin",
-      message:
-        `Move the following model to the Windows Recycle Bin?\n\n${label}\n\n` +
-        "Files go to the Recycle Bin, but related workflows may stop working.",
-      confirmLabel: "Move to Recycle Bin",
-    });
-    if (!confirmed) return false;
-    this.setDuplicateStatus(`Moving ${item.name} to the Recycle Bin...`, "loading");
-    try {
-      await fetchJson("/assets-astral/models/recycle", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          category: item.category,
-          rootIndex: item.rootIndex,
-          relativePath: item.relativePath,
-          confirm: true,
-        }),
-      });
-      const removedFromResults = this.removeDuplicateResultItem(item);
-      this.setDuplicateStatus(
-        removedFromResults
-          ? `${label} moved to the Windows Recycle Bin; the current results were updated. Click Scan manually to re-verify.`
-          : `${label} moved to the Windows Recycle Bin.`,
-        "success",
-      );
-      return true;
-    } catch (error) {
-      this.setDuplicateStatus(`Delete failed: ${error.message || error}`, "error");
-      return false;
-    }
-  }
-
-  removeDuplicateResultItem(item) {
-    const result = this.duplicateResult;
-    if (!result || !Array.isArray(result.groups)) return false;
-    let removed = false;
-    const groups = [];
-    for (const group of result.groups) {
-      const items = Array.isArray(group?.items) ? group.items : [];
-      const remaining = items.filter((candidate) => {
-        const sameFile =
-          candidate.category === item.category &&
-          candidate.relativePath === item.relativePath &&
-          Number(candidate.rootIndex) === Number(item.rootIndex);
-        if (sameFile) removed = true;
-        return !sameFile;
-      });
-      if (remaining.length >= 2) groups.push({ ...group, items: remaining });
-    }
-    if (!removed) return false;
-    const fileCount = groups.reduce(
-      (total, group) => total + group.items.length,
-      0,
-    );
-    const reclaimableBytes = groups.reduce(
-      (total, group) => total + (Number(group.size) || 0) * (group.items.length - 1),
-      0,
-    );
-    this.duplicateResult = {
-      ...result,
-      groups,
-      groupCount: groups.length,
-      fileCount,
-      reclaimableBytes,
-    };
-    this.renderDuplicates(this.duplicateResult);
-    return true;
-  }
-
-  async scanDuplicates() {
-    if (this.scanButton.disabled) return;
-    this.duplicateGroups.replaceChildren();
-    this.duplicateSummary.textContent = "";
-    this.setScanControls(true);
-    this.setDuplicateStatus(
-      "Starting a background scan. It continues even if Asset Manager is closed.",
-      "loading",
-    );
-    try {
-      await this.loadCategories();
-      const payload = await fetchJson("/assets-astral/models/duplicates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ category: this.duplicateScope.value }),
-      });
-      const task = payload?.task;
-      if (!task?.taskId) throw new Error("The backend did not return a scan task.");
-      if (!payload.started) {
-        this.setDuplicateStatus(
-          "A scan is already running in the background. Attaching to its live progress.",
-          "warning",
-        );
-      }
-      this.monitorDuplicateTask(task);
-    } catch (error) {
-      this.stopDuplicateMonitoring();
-      this.setScanControls(false);
-      this.setDuplicateStatus(`Scan failed: ${error.message || error}`, "error");
-    }
-  }
-
-  setScanControls(active, cancelling = false) {
-    this.scanButton.disabled = Boolean(active);
-    this.scanButton.textContent = active ? "Scanning in background..." : "Scan Duplicate Models";
-    this.duplicateScope.setDisabled(Boolean(active));
-    this.cancelScanButton.hidden = !active;
-    this.cancelScanButton.disabled = Boolean(cancelling);
-    this.cancelScanButton.textContent = cancelling ? "Cancelling..." : "Cancel Scan";
-    this.duplicateProgress.hidden = !active;
-  }
-
-  monitorDuplicateTask(task) {
-    const taskId = String(task?.taskId || "");
-    if (!taskId) return;
-    const status = String(task.status || "");
-    if (["succeeded", "failed", "cancelled"].includes(status)) {
-      this.finishDuplicateTask(task);
-      return;
-    }
-    if (this.scanTaskId === taskId) {
-      this.applyDuplicateTaskProgress(task);
-      return;
-    }
-
-    this.stopDuplicateMonitoring();
-    this.scanTaskId = taskId;
-    this.scanPollFailures = 0;
-    if (task.category !== undefined && task.category !== null) {
-      this.duplicateScope.value = String(task.category);
-    }
-    this.applyDuplicateTaskProgress(task);
-    this.scheduleDuplicatePoll();
-  }
-
-  scheduleDuplicatePoll(delay = DUPLICATE_SCAN_POLL_MS) {
-    if (!this.scanTaskId) return;
-    if (this.scanPollTimer !== null) window.clearTimeout(this.scanPollTimer);
-    const generation = this.scanPollGeneration;
-    this.scanPollTimer = window.setTimeout(
-      () => void this.pollDuplicateTask(generation),
-      Math.max(0, delay),
-    );
-  }
-
-  async pollDuplicateTask(generation) {
-    this.scanPollTimer = null;
-    if (generation !== this.scanPollGeneration || !this.scanTaskId) return;
-    try {
-      const payload = await fetchJson(
-        `/assets-astral/models/duplicates/status?${queryString({
-          task_id: this.scanTaskId,
-        })}`,
-      );
-      if (generation !== this.scanPollGeneration) return;
-      const task = payload?.task;
-      if (!task) throw new Error("The backend did not return a scan task status.");
-      this.scanPollFailures = 0;
-      this.applyDuplicateTaskProgress(task);
-      if (["queued", "running", "cancelling"].includes(String(task.status))) {
-        this.scheduleDuplicatePoll();
-      } else {
-        this.finishDuplicateTask(task);
-      }
-    } catch (error) {
-      if (generation !== this.scanPollGeneration) return;
-      this.scanPollFailures += 1;
-      if (this.scanPollFailures >= 4) {
-        this.stopDuplicateMonitoring();
-        this.setScanControls(false);
-        this.setDuplicateStatus(
-          `Unable to read background scan progress for now: ${error.message || error}. The scan may still be running; re-enter this page later to reconnect.`,
-          "warning",
-        );
-        return;
-      }
-      this.setDuplicateStatus(
-        `Failed to read scan progress, retrying (${this.scanPollFailures}/4)...`,
-        "warning",
-      );
-      this.scheduleDuplicatePoll(1500);
-    }
-  }
-
-  async resumeDuplicateScan() {
-    if (this.scanTaskId) return;
-    try {
-      const payload = await fetchJson(
-        "/assets-astral/models/duplicates/status",
-      );
-      const task = payload?.task;
-      if (!task) return;
-      if (["queued", "running", "cancelling"].includes(String(task.status))) {
-        this.monitorDuplicateTask(task);
-      } else if (task.status === "succeeded" && task.result) {
-        this.duplicateScope.value = String(task.category || "");
-        this.renderDuplicates(task.result);
-        this.setDuplicateStatus(
-          "Restored the last completed duplicate-model scan.",
-          "success",
-        );
-      }
-    } catch {
-      // A missing or unavailable task endpoint must not block the manager.
-    }
-  }
-
-  applyDuplicateTaskProgress(task) {
-    const status = String(task?.status || "");
-    const phase = String(task?.phase || "");
-    const cancelling = status === "cancelling";
-    this.setScanControls(true, cancelling);
-
-    if (status === "queued" || phase === "starting") {
-      this.duplicateProgressBar.removeAttribute("value");
-      this.duplicateProgressText.textContent = "Preparing the background scan...";
-      this.duplicateCurrentFile.textContent = "";
-      this.duplicateCurrentFile.title = "";
-      this.setDuplicateStatus("Scan started and is preparing the file list.", "loading");
-      return;
-    }
-
-    if (cancelling) {
-      const progress = Math.max(0, Math.min(1, Number(task?.progress) || 0));
-      this.duplicateProgressBar.value = progress;
-      this.duplicateProgressText.textContent =
-        `Safely stopping the scan, ${Math.round(progress * 100)}% done...`;
-      this.duplicateCurrentFile.textContent = "";
-      this.duplicateCurrentFile.title = "";
-      this.setDuplicateStatus("Cancelling the background scan. Please wait...", "warning");
-      return;
-    }
-
-    if (phase === "discovering" || phase === "queued") {
-      this.duplicateProgressBar.removeAttribute("value");
-      this.duplicateProgressText.textContent =
-        `Scanning model directories, found ${Number(task.scannedFiles) || 0} model files...`;
-      const currentLabel = task.currentFile
-        ? `Current: ${task.currentFile.category} / ${task.currentFile.relativePath}`
-        : "";
-      this.duplicateCurrentFile.textContent = currentLabel;
-      this.duplicateCurrentFile.title = currentLabel;
-      this.setDuplicateStatus(
-        "Organizing file sizes in the background, then calculating SHA256 for duplicate candidates.",
-        "loading",
-      );
-      return;
-    }
-
-    if (phase === "hashing" || phase === "finalizing") {
-      const progress = Math.max(0, Math.min(1, Number(task.progress) || 0));
-      this.duplicateProgressBar.value = progress;
-      const fileCount = Math.max(0, Number(task.totalFilesToHash) || 0);
-      const hashedCount = Math.max(0, Number(task.hashedFiles) || 0);
-      const failedCount = Math.max(0, Number(task.failedFiles) || 0);
-      const totalBytes = Math.max(0, Number(task.totalBytesToHash) || 0);
-      const hashedBytes = Math.max(0, Number(task.hashedBytes) || 0);
-      const details = [];
-      if (fileCount) details.push(`${hashedCount}/${fileCount} files hashed`);
-      if (failedCount) details.push(`${failedCount} files could not be read`);
-      if (totalBytes) {
-        details.push(`${formatBytes(hashedBytes)} / ${formatBytes(totalBytes)}`);
-      }
-      details.push(`${Math.round(progress * 100)}%`);
-      if (Number(task.bytesPerSecond) > 0) {
-        details.push(`${formatBytes(task.bytesPerSecond)}/s`);
-      }
-      if (Number(task.etaSeconds) > 0 && progress < 1) {
-        details.push(`${formatDuration(task.etaSeconds)} remaining`);
-      }
-      this.duplicateProgressText.textContent = details.join(" · ");
-      const current = task.currentFile;
-      const currentLabel = current
-        ? `Current: ${current.category} / ${current.relativePath}`
-        : phase === "finalizing"
-          ? "Organizing duplicate groups..."
-          : "";
-      this.duplicateCurrentFile.textContent = currentLabel;
-      this.duplicateCurrentFile.title = currentLabel;
-      this.setDuplicateStatus(
-        "Calculating SHA256 in the background. You may close Asset Manager; the scan will continue.",
-        "loading",
-      );
-    }
-  }
-
-  finishDuplicateTask(task) {
-    this.stopDuplicateMonitoring();
-    this.setScanControls(false);
-    if (task?.status === "cancelled") {
-      this.setDuplicateStatus("Scan cancelled. You can start again.", "warning");
-      return;
-    }
-    if (task?.status === "failed") {
-      this.setDuplicateStatus(
-        `Scan failed: ${task.error || "The backend scan ended unexpectedly."}`,
-        "error",
-      );
-      return;
-    }
-    const result = task?.result;
-    if (!result) {
-      this.setDuplicateStatus("Scan ended, but the backend returned no result.", "error");
-      return;
-    }
-    this.duplicateResult = result;
-    this.renderDuplicates(result);
-    this.setDuplicateStatus(
-      result.groupCount
-        ? "Scan complete. Keep one file per group and remove the other copies."
-        : "Scan complete. No model files with identical content were found.",
-      result.groupCount ? "success" : "empty",
-    );
-  }
-
-  stopDuplicateMonitoring() {
-    this.scanPollGeneration += 1;
-    if (this.scanPollTimer !== null) {
-      window.clearTimeout(this.scanPollTimer);
-      this.scanPollTimer = null;
-    }
-    this.scanTaskId = null;
-    this.scanPollFailures = 0;
-  }
-
-  async cancelDuplicateScan() {
-    if (!this.scanTaskId || this.cancelScanButton.disabled) return;
-    const taskId = this.scanTaskId;
-    this.setScanControls(true, true);
-    this.setDuplicateStatus("Requesting background scan cancellation...", "warning");
-    try {
-      const payload = await fetchJson(
-        "/assets-astral/models/duplicates/cancel",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ taskId }),
-        },
-      );
-      const task = payload?.task;
-      if (!task) throw new Error("The backend did not return a scan task.");
-      this.applyDuplicateTaskProgress(task);
-      if (["succeeded", "failed", "cancelled"].includes(String(task.status))) {
-        if (this.scanTaskId === taskId) this.finishDuplicateTask(task);
-      } else if (this.scanTaskId === taskId) {
-        this.scheduleDuplicatePoll(300);
-      }
-    } catch (error) {
-      this.setScanControls(true);
-      this.setDuplicateStatus(
-        `Failed to cancel scan: ${error.message || error}. The scan is still running in the background.`,
-        "error",
-      );
-    }
-  }
-
-  renderDuplicates(result) {
-    const groups = Array.isArray(result?.groups) ? result.groups : [];
-    const failedFiles = Math.max(0, Number(result?.failedFiles) || 0);
-    this.duplicateSummary.textContent =
-      `Scanned ${Number(result?.scannedFiles) || 0} models and hashed ${Number(result?.hashedFiles) || 0} files; ` +
-      (failedFiles ? `${failedFiles} files could not be read; ` : "") +
-      `found ${groups.length} duplicate groups, reclaimable ${formatBytes(result?.reclaimableBytes)}.`;
-    const fragment = document.createDocumentFragment();
-    for (const group of groups) fragment.append(this.createDuplicateGroup(group));
-    replaceChildrenPreservingScroll(
-      this.duplicateGroups,
-      fragment,
-      "data-duplicate-sha",
-    );
-  }
-
-  createDuplicateGroup(group) {
-    const card = createElement("article", "astral-am-duplicate-group");
-    card.dataset.duplicateSha = group.sha256;
-    const header = createElement("div", "astral-am-duplicate-header");
-    const heading = createElement("div", "astral-am-duplicate-heading");
-    heading.append(
-      createElement("strong", "", `${group.items.length} identical files`),
-      createElement("span", "astral-am-muted", `SHA256 ${String(group.sha256).slice(0, 16)}…`),
-    );
-    header.append(
-      heading,
-      createElement(
-        "span",
-        "astral-am-duplicate-size",
-        `${formatBytes(group.size)} / reclaimable ${formatBytes(group.size * (group.items.length - 1))}`,
-      ),
-    );
-    card.append(header);
-    for (const item of group.items) {
-      const row = createElement("div", "astral-am-duplicate-row");
-      const info = createElement("div", "astral-am-model-row-main");
-      info.append(
-        createElement("strong", "", item.name),
-        createElement("span", "astral-am-model-path", `${item.category} / ${item.relativePath}`),
-      );
-      const actions = createElement("div", "astral-am-model-actions");
-      const locate = createElement("button", "astral-am-button is-small", "Locate");
-      locate.type = "button";
-      locate.addEventListener("click", () => void this.openLocation(item));
-      const remove = createElement("button", "astral-am-button is-small is-danger", "Move to Recycle Bin");
-      remove.type = "button";
-      remove.addEventListener("click", () => void this.recycleModel(item));
-      actions.append(locate, remove);
-      row.append(info, actions);
-      card.append(row);
-    }
-    return card;
-  }
-
-  async openLocation(item) {
-    const label = `${item.category} / ${item.relativePath}`;
-    this.setDuplicateStatus(`Locating ${item.name} in system file manager...`, "loading");
-    try {
-      const result = await fetchJson("/assets-astral/models/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          category: item.category,
-          rootIndex: item.rootIndex,
-          relativePath: item.relativePath,
-        }),
-      });
-      this.setDuplicateStatus(
-        result?.revealMode === "selected"
-          ? `Revealed in system file manager: ${label}`
-          : `Opened containing folder: ${label}`,
-        "success",
-      );
-    } catch (error) {
-      this.setDuplicateStatus(`Locate failed: ${error.message || error}`, "error");
     }
   }
 }
@@ -12285,7 +11684,7 @@ class AssetManager {
     tabs.setAttribute("aria-label", "Asset manager tabs");
     this.promptTab = createElement("button", "astral-am-tab is-active", "Prompt Management");
     this.assetTab = createElement("button", "astral-am-tab", "Media Management");
-    this.modelTab = createElement("button", "astral-am-tab", "Model Management");
+    this.modelTab = createElement("button", "astral-am-tab", "LoRA Management");
     this.chatTab = createElement("button", "astral-am-tab", "API Chat");
     this.promptTab.type = "button";
     this.assetTab.type = "button";
@@ -12628,7 +12027,6 @@ class AssetManager {
         );
       }
 
-      this.modelBrowser.categoriesPromise = null;
       this.modelBrowser.lorasLoaded = false;
       this.loraBrowser.selected.clear();
       this.loraBrowser.selectionPool.clear();

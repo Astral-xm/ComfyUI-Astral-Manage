@@ -7,7 +7,7 @@
 
 作者：**Astral星芒** · 许可证：**AGPL-3.0** · 原作者署名保留在本 README 与 `NOTICE.md` 中
 
-ComfyUI 自定义节点与资产管理合集，包含 `Multi-LoRA Loader`、`String Mode Selector`、`SetGroup` / `GetGroup`、`System Prompt`、`Prompt Processor`、`Prompt Skill Loader`，以及通过 ComfyUI 侧边栏“资产管理”图标打开的资产管理器（提示词、媒体、模型、LoRA 管理与 API 对话）。资产管理器右上角的 `ComfyUI-Astral-Manage` 标题可点击打开 GitHub 发布页。
+ComfyUI 自定义节点与资产管理合集，包含 `Multi-LoRA Loader`、`String Mode Selector`、`SetGroup` / `GetGroup`、`System Prompt`、`Prompt Processor`、`Prompt Skill Loader`，以及通过 ComfyUI 侧边栏“资产管理”图标打开的资产管理器（提示词、媒体、LoRA 管理与 API 对话）。资产管理器右上角的 `ComfyUI-Astral-Manage` 标题可点击打开 GitHub 发布页。
 
 ## 功能一览
 
@@ -20,7 +20,7 @@ ComfyUI 自定义节点与资产管理合集，包含 `Multi-LoRA Loader`、`Str
 | `Prompt Processor` | `Astral/Prompt` | 节点内配置 API / 本地 GGUF 的可折叠提示词对话节点 |
 | `Prompt Skill Loader` | `Astral/Prompt` | 从节点包或本机文件加载 Skill，供 `Prompt Processor` 使用 |
 | 直角曲线 | ComfyUI 设置 → 连线渲染模式 | 正交走线、圆角拐弯、平行线自动分道 |
-| `Asset Manager` | 侧边栏“资产管理”图标 | 提示词、媒体、模型、LoRA 的统一管理 |
+| `Asset Manager` | 侧边栏“资产管理”图标 | 提示词、媒体与 LoRA 的统一管理 |
 
 ## 安装
 
@@ -239,7 +239,7 @@ Hugging Face 与魔搭的改名识别按以下顺序进行：
 
 ## Asset Manager
 
-点击 ComfyUI 侧边栏中的“资产管理”图标即可打开。管理器不注册独立节点，包含“提示词管理”“媒体管理”“模型管理”“API 对话”四个页签；侧边栏标签跟随 ComfyUI 的 `Comfy.Locale` 显示中文或英文，不依赖额外的翻译插件。
+点击 ComfyUI 侧边栏中的“资产管理”图标即可打开。管理器不注册独立节点，包含“提示词管理”“媒体管理”“LoRA 管理”“API 对话”四个页签；侧边栏标签跟随 ComfyUI 的 `Comfy.Locale` 显示中文或英文，不依赖额外的翻译插件。
 
 把鼠标悬停在该图标上会弹出快捷浮层：`models`、`custom_nodes`、`input`、`output`、`workflows` 五个按钮可直接在系统文件管理器中打开对应目录，打开后的窗口会置前显示；“填充缺失模型”会立即扫描当前工作流中失效的模型下拉值，并按 SHA256、原路径或唯一同名自动填充，结果显示在浮层内。自动填充只修改当前工作流，不会保存或改动本地模型文件。
 
@@ -251,7 +251,7 @@ Hugging Face 与魔搭的改名识别按以下顺序进行：
 
 ### 提示词管理
 
-资产管理器顶部有“提示词管理”“媒体管理”“模型管理”“API 对话”四个页签；提示词管理包含“提示词灵感”“系统提示词管理”“Skill 管理”三个子页。API 配置不再单独占页签，可从 API 对话页的“打开 API 配置”或“本地 LLM 配置”按钮进入，配置页右上角的“返回 API 对话”会回到聊天界面。
+资产管理器顶部有“提示词管理”“媒体管理”“LoRA 管理”“API 对话”四个页签；提示词管理包含“提示词灵感”“系统提示词管理”“Skill 管理”三个子页。API 配置不再单独占页签，可从 API 对话页的“打开 API 配置”或“本地 LLM 配置”按钮进入，配置页右上角的“返回 API 对话”会回到聊天界面。
 
 #### 系统提示词管理
 
@@ -335,7 +335,7 @@ API Key 只会以掩码形式回传到浏览器，不会在页面中回显明文
 
 ### 媒体管理
 
-- 与模型管理共用一致的工具栏、目录树、筛选和文件列表布局。
+- 与 LoRA 管理共用一致的工具栏、目录树、筛选和文件列表布局。
 - 递归读取 ComfyUI `input`、`output` 中的图片、视频和音频。
 - 可浏览 `input`、`output` 文件夹结构。
 - 可通过 ComfyUI 服务端所在系统的文件管理器打开 `input`、`output`、当前文件夹或定位单个素材。Windows 使用资源管理器，macOS 使用 Finder，Linux 桌面使用 FileManager1 兼容文件管理器。
@@ -359,19 +359,13 @@ API Key 只会以掩码形式回传到浏览器，不会在页面中回显明文
 
 服务端只返回 `input`、`output` 内的媒体文件，并拒绝绝对路径、`..` 路径穿越、符号链接逃逸和非媒体文件。
 
-### 模型管理
+### LoRA 管理
 
-- 模型分类严格镜像 ComfyUI `models` 目录的实际一级文件夹，并直接显示磁盘上的原名，不做中文翻译或别名替换。
-- 只注册在 `folder_names_and_paths`、但物理位置不在 `models` 下的一级目录会被排除，例如字体和 LUT，避免显示与模型管理无关的内容。
-- 可浏览每个模型分类的根目录和文件夹结构；启动器把模型目录设为目录联接或符号链接时，只要 ComfyUI 能解析到实际 `models` 根目录，仍按该根目录中的一级文件夹原名显示。
-- 支持模型文件搜索、分页、复制绝对路径。
 - LoRA 管理使用与媒体管理一致的左侧目录树和面包屑导航；根目录显示真实文件夹名（例如 `loras`），可逐级进入 LoRA 子文件夹。
 - 右侧会递归列出当前目录及其全部子目录中的 LoRA，进入子目录后面包屑显示完整路径。
 - LoRA 支持单选或批量选择、移动到其他 LoRA 文件夹、移至 Windows 回收站，以及用官方 `LoraLoader` 节点放入当前画布显示区域。
 - Windows、Linux 和 macOS 共用同一套内部 `/` 路径格式；放入画布时会按 ComfyUI 后端所在系统自动转换为原生路径分隔符，Windows 为 `\`，Linux/macOS 为 `/`。因此从其他系统的浏览器远程访问时也能正确识别子目录 LoRA。
 - LoRA 的“全选/反选”会递归读取当前目录及子目录的全部匹配文件，不受尚未加载显示的分页影响；移动到目标文件夹时不会覆盖同名文件。
-- 可扫描重复模型：先按文件大小分组，再计算 SHA256。扫描作为后台任务运行并显示文件数、字节进度、速度和预计剩余时间；关闭管理器不会中断，重新打开会自动接入任务，也可随时取消。
-- 普通模型文件可移至 Windows 回收站；操作前必须确认，且不会删除模型目录。
 - 把鼠标悬停在侧边栏“资产管理”图标上，可一键扫描当前画布中的缺失模型：检查节点模型下拉框里已经不在 ComfyUI 选项中的模型值，并在本地 `models` 目录中查找同哈希或同名文件。
 - 工作流带有 SHA256 时只接受哈希一致的文件；即使存在同名文件，哈希不一致也会标记为冲突并阻止按名称替代。没有可用哈希时，才按规范相对路径或同名文件匹配。
 - 唯一同名文件、原相对路径或哈希一致的可靠项会在扫描后自动填充；多个同名文件和哈希冲突只报告、不替换。填充后只修改当前画布，不会保存工作流，也不会复制、移动或删除模型文件。
@@ -456,14 +450,8 @@ POST /assets-astral/loras/sources
 POST /assets-astral/loras/sources/cached
 GET  /assets-astral/loras/thumbnail
 GET  /assets-astral/models
-GET  /assets-astral/models/categories
 GET  /assets-astral/models/tree
-POST /assets-astral/models/duplicates
-GET  /assets-astral/models/duplicates/status
-POST /assets-astral/models/duplicates/cancel
 POST /assets-astral/models/missing/resolve
-POST /assets-astral/models/open
-POST /assets-astral/models/recycle
 GET  /assets-astral/thumbnails/proxy
 ```
 

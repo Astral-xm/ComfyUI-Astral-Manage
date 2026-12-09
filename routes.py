@@ -43,7 +43,6 @@ from .chat_service import (
   run_translation_turn_async,
   translate_text,
 )
-from .duplicate_scan import DuplicateScanManager
 from .local_llm_service import (
   LocalLLMError,
   list_local_llm_models,
@@ -69,11 +68,9 @@ from .model_library import (
   normalized_model_name_lookup,
   normalize_relative_path,
   recycle_bin_paths,
-  recycle_model_file,
   recycle_model_files,
   resolve_missing_model_files,
   resolve_model_path,
-  scan_duplicate_models,
 )
 from .prompt_library import (
   PromptDataError,
@@ -129,7 +126,6 @@ ROUTES = PromptServer.instance.routes
 NO_STORE_HEADERS = {"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"}
 MAX_BATCH_SOURCE_FILES = 30
 MAX_CACHED_SOURCE_FILES = 500
-DUPLICATE_SCAN_MANAGER = DuplicateScanManager(scan_duplicate_models)
 
 
 def _error(message: str, status: int) -> web.Response:
@@ -2151,19 +2147,6 @@ async def get_models(request: web.Request) -> web.Response:
   )
 
 
-@ROUTES.get("/assets-astral/models/categories")
-async def get_model_categories(_request: web.Request) -> web.Response:
-  try:
-    categories = await asyncio.to_thread(_model_categories)
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Unable to list model categories: {error}")
-    return _error("Internal error while reading model categories", 500)
-  return web.json_response(
-    {"categories": categories},
-    headers=NO_STORE_HEADERS,
-  )
-
-
 @ROUTES.post("/assets-astral/models/missing/resolve")
 async def post_model_missing_resolve(request: web.Request) -> web.Response:
   try:
@@ -2187,43 +2170,6 @@ async def post_model_missing_resolve(request: web.Request) -> web.Response:
   return web.json_response(result, headers=NO_STORE_HEADERS)
 
 
-@ROUTES.post("/assets-astral/models/open")
-async def post_model_open(request: web.Request) -> web.Response:
-  try:
-    payload = await _json_body(request)
-    category = str(payload.get("category", "")).strip()
-    relative_path = str(payload.get("relativePath", "")).strip()
-    _model_category, _model_root, target = await asyncio.to_thread(
-      resolve_model_path,
-      _model_categories(),
-      category,
-      payload.get("rootIndex"),
-      relative_path,
-      expect="file",
-    )
-    reveal_mode = await asyncio.to_thread(open_asset_target, target, "file")
-  except (
-    ModelPathError,
-    FileNotFoundError,
-    PermissionError,
-    ValueError,
-  ) as error:
-    return _model_error(error)
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Unable to open model file: {error}")
-    return _model_error(error)
-  return web.json_response(
-    {
-      "ok": True,
-      "category": category,
-      "relativePath": relative_path,
-      "absolutePath": target,
-      "revealMode": reveal_mode,
-    },
-    headers=NO_STORE_HEADERS,
-  )
-
-
 @ROUTES.get("/assets-astral/models/tree")
 async def get_model_tree(request: web.Request) -> web.Response:
   try:
@@ -2240,97 +2186,6 @@ async def get_model_tree(request: web.Request) -> web.Response:
     return _model_error(error)
   except Exception as error:
     print(f"[ComfyUI-Astral-Manage] Unable to read model tree: {error}")
-    return _model_error(error)
-  return web.json_response(result, headers=NO_STORE_HEADERS)
-
-
-@ROUTES.post("/assets-astral/models/duplicates")
-async def post_model_duplicates(request: web.Request) -> web.Response:
-  try:
-    payload = await _json_body(request)
-    category = str(payload.get("category", "")).strip()
-    categories = await asyncio.to_thread(_model_categories)
-    task, started = DUPLICATE_SCAN_MANAGER.start(
-      categories,
-      category_filter=category,
-    )
-  except (ValueError, ModelPathError) as error:
-    return _model_error(error)
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Unable to start duplicate model scan: {error}")
-    return _model_error(error)
-  return web.json_response(
-    {
-      "task": task,
-      "started": started,
-    },
-    status=202,
-    headers=NO_STORE_HEADERS,
-  )
-
-
-@ROUTES.get("/assets-astral/models/duplicates/status")
-async def get_model_duplicates_status(request: web.Request) -> web.Response:
-  task_id = str(request.query.get("task_id", "")).strip() or None
-  try:
-    task = DUPLICATE_SCAN_MANAGER.snapshot(task_id)
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Unable to read duplicate scan status: {error}")
-    return _error("Failed to read duplicate model scan progress", 500)
-  if task_id and task is None:
-    return _error("Scan task not found; ComfyUI may have restarted", 404)
-  return web.json_response({"task": task}, headers=NO_STORE_HEADERS)
-
-
-@ROUTES.post("/assets-astral/models/duplicates/cancel")
-async def post_model_duplicates_cancel(request: web.Request) -> web.Response:
-  try:
-    payload = await _json_body(request)
-    task_id = str(payload.get("taskId", "")).strip() or None
-    task = DUPLICATE_SCAN_MANAGER.cancel(task_id)
-  except ValueError as error:
-    return _model_error(error)
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Unable to cancel duplicate model scan: {error}")
-    return _error("Failed to cancel duplicate model scan", 500)
-  if task is None:
-    return _error("No duplicate model scan to cancel", 404)
-  return web.json_response({"task": task}, headers=NO_STORE_HEADERS)
-
-
-def _clear_filename_caches() -> None:
-  cache = getattr(folder_paths, "filename_list_cache", None)
-  if isinstance(cache, dict):
-    cache.clear()
-  helper = getattr(folder_paths, "cache_helper", None)
-  clear = getattr(helper, "clear", None)
-  if callable(clear):
-    clear()
-
-
-@ROUTES.post("/assets-astral/models/recycle")
-async def post_model_recycle(request: web.Request) -> web.Response:
-  try:
-    payload = await _json_body(request)
-    result = await asyncio.to_thread(
-      recycle_model_file,
-      _model_categories(),
-      str(payload.get("category", "")),
-      payload.get("rootIndex"),
-      str(payload.get("relativePath", "")),
-      confirm=payload.get("confirm") is True,
-    )
-    _clear_filename_caches()
-  except (
-    ModelPathError,
-    RecycleBinError,
-    FileNotFoundError,
-    PermissionError,
-    ValueError,
-  ) as error:
-    return _model_error(error)
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Model recycle failed: {error}")
     return _model_error(error)
   return web.json_response(result, headers=NO_STORE_HEADERS)
 
