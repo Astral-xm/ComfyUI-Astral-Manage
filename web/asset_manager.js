@@ -36,6 +36,7 @@ const MAX_CHAT_ATTACHMENTS = 30;
 const SOURCE_CHUNK_SIZE = 6;
 const ASSET_OPERATION_CHUNK_SIZE = 500;
 const THUMBNAIL_PREFERENCE = "assets-astral.show-lora-thumbnails";
+const SUBFOLDER_PREFERENCE = "assets-astral.show-subfolder-assets";
 const WINDOW_VIEWPORT_MARGIN = 18;
 const AUTO_LOAD_BOTTOM_THRESHOLD = 96;
 const ASTRAL_PROMPT_NODE_ID = "System Prompt";
@@ -56,6 +57,22 @@ function showLoraThumbnails() {
 function setShowLoraThumbnails(value) {
   try {
     window.localStorage?.setItem(THUMBNAIL_PREFERENCE, value ? "true" : "false");
+  } catch {
+    // Preferences remain available for this session when storage is blocked.
+  }
+}
+
+function showSubfolderAssets() {
+  try {
+    return window.localStorage?.getItem(SUBFOLDER_PREFERENCE) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function setShowSubfolderAssets(value) {
+  try {
+    window.localStorage?.setItem(SUBFOLDER_PREFERENCE, value ? "true" : "false");
   } catch {
     // Preferences remain available for this session when storage is blocked.
   }
@@ -773,6 +790,7 @@ class AssetBrowser {
     this.kind = "all";
     this.assetRoot = "all";
     this.currentPath = "";
+    this.includeSubfolders = showSubfolderAssets();
     this.buildMediaManager();
   }
 
@@ -944,7 +962,18 @@ class AssetBrowser {
 
     const refresh = createElement("button", "astral-am-button", "Refresh");
     refresh.type = "button";
-    toolbar.append(root.element, kind.element, search, refresh);
+
+    const subfoldersLabel = createElement("label", "astral-am-check");
+    const subfolders = createElement("input");
+    subfolders.type = "checkbox";
+    subfolders.checked = this.includeSubfolders;
+    subfoldersLabel.title = "Show assets in subfolders of the current directory.";
+    subfoldersLabel.append(
+      subfolders,
+      document.createTextNode("Include subfolders"),
+    );
+
+    toolbar.append(root.element, kind.element, subfoldersLabel, search, refresh);
 
     const location = markUntranslated(
       createElement("div", "astral-am-model-location"),
@@ -1040,6 +1069,13 @@ class AssetBrowser {
     });
     root.onChange(() => {
       this.currentPath = "";
+      this.clearSelection();
+      void this.loadTree();
+      void this.load(true);
+    });
+    subfolders.addEventListener("change", () => {
+      this.includeSubfolders = subfolders.checked;
+      setShowSubfolderAssets(subfolders.checked);
       this.clearSelection();
       void this.loadTree();
       void this.load(true);
@@ -1216,6 +1252,7 @@ class AssetBrowser {
       this.assetRoot.value,
       this.kind.value,
       this.currentPath,
+      this.includeSubfolders,
       this.search.value.trim(),
     ]);
   }
@@ -1231,7 +1268,7 @@ class AssetBrowser {
           root: this.assetRoot.value,
           kind: this.kind.value,
           path: this.currentPath,
-          exact: 1,
+          exact: this.includeSubfolders ? 0 : 1,
           q: this.search.value.trim(),
           offset,
           limit: 500,
@@ -1501,7 +1538,7 @@ class AssetBrowser {
           root: this.assetRoot.value,
           kind: this.kind.value,
           path: this.currentPath,
-          exact: 1,
+          exact: this.includeSubfolders ? 0 : 1,
           q: this.search.value.trim(),
           offset: this.offset,
           limit: ASSET_PAGE_SIZE,
@@ -1612,7 +1649,9 @@ class AssetBrowser {
       locationLine = createElement(
         "span",
         "astral-am-location-path",
-        "Browsing all input and output subdirectories",
+        this.includeSubfolders
+          ? "Browsing all input and output subdirectories"
+          : "Browsing input and output root folders only",
       );
     } else if (!currentParts.length) {
       locationLine = createElement(
@@ -7993,12 +8032,11 @@ class PromptBrowser {
       .slice(0, 6)
       .map((tag) => `"${tag.name}"`)
       .join(", ");
-    const remaining = selectedTags.length - 6;
     const confirmed = await showAstralConfirm({
       title: "Bulk Delete Tags",
       message:
         `Delete the ${selectedTags.length} checked tags?\n` +
-        `${previewNames}${remaining > 0 ? ` and ${selectedTags.length} tags in total` : ""}\n` +
+        `${previewNames}\n` +
         "This cannot be undone, but no Skill files will be deleted.",
       confirmLabel: `Delete ${selectedTags.length} tags`,
     });
