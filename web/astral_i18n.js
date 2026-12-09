@@ -218,7 +218,10 @@ function localizeAttribute(element, attribute) {
 
 function localizeElement(element) {
   if (!element || element.nodeType !== 1) return;
-  element.setAttribute("data-astral-language", getLanguage());
+  const language = getLanguage();
+  if (element.getAttribute("data-astral-language") !== language) {
+    element.setAttribute("data-astral-language", language);
+  }
   for (const attribute of TRANSLATABLE_ATTRIBUTES) {
     localizeAttribute(element, attribute);
   }

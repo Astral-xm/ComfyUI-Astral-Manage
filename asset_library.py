@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -62,6 +63,9 @@ WINDOWS_RESERVED_NAMES = {
   *(f"LPT{index}" for index in range(1, 10)),
 }
 _WINDOWS_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+ASSET_SCAN_CACHE_SECONDS = 2.0
+_asset_scan_cache: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
+_asset_scan_lock = threading.Lock()
 
 
 class AssetPathError(ValueError):
@@ -317,6 +321,19 @@ def asset_entry(root: str, relative_path: str, absolute_path: str, stat: os.stat
   }
 
 
+def _scan_asset_root(root_name: str, root_path: str) -> list[dict[str, Any]]:
+  entries: list[dict[str, Any]] = []
+  for entry_root, relative_path, stat in _root_entries(root_name, root_path):
+    absolute_path = os.path.join(root_path, *relative_path.split("/"))
+    entries.append(asset_entry(entry_root, relative_path, absolute_path, stat))
+  return entries
+
+
+def clear_asset_scan_cache() -> None:
+  with _asset_scan_lock:
+    _asset_scan_cache.clear()
+
+
 def list_assets(
   input_root: str,
   output_root: str,
@@ -343,27 +360,40 @@ def list_assets(
     "input": input_root,
     "output": output_root,
   }
-  selected_roots = roots if root_filter == "all" else {root_filter: roots[root_filter]}
-  entries: list[dict[str, Any]] = []
-  for root_name, root_path in selected_roots.items():
-    for entry_root, relative_path, stat in _root_entries(root_name, root_path):
-      if kind_filter != "all" and media_kind(relative_path) != kind_filter:
-        continue
-      if exact_path:
-        parent_path = relative_path.casefold().rpartition("/")[0]
-        if parent_path != path_prefix_key:
-          continue
-      elif path_prefix and not (
-        relative_path.casefold() == path_prefix_key
-        or relative_path.casefold().startswith(f"{path_prefix_key}/")
-      ):
-        continue
-      if query and query not in relative_path.casefold():
-        continue
-      absolute_path = os.path.join(root_path, *relative_path.split("/"))
-      entries.append(asset_entry(entry_root, relative_path, absolute_path, stat))
+  selected_roots = set(roots) if root_filter == "all" else {root_filter}
+  cache_key = (os.path.abspath(input_root), os.path.abspath(output_root))
+  now = time.monotonic()
+  with _asset_scan_lock:
+    cached = _asset_scan_cache.get(cache_key)
+    scanned = cached[1] if cached and now - cached[0] <= ASSET_SCAN_CACHE_SECONDS else None
+  if scanned is None:
+    scanned = []
+    for root_name, root_path in roots.items():
+      scanned.extend(_scan_asset_root(root_name, root_path))
+    scanned.sort(key=lambda item: (-item["modified"], item["root"], item["path"].casefold()))
+    with _asset_scan_lock:
+      _asset_scan_cache[cache_key] = (now, scanned)
 
-  entries.sort(key=lambda item: (-item["modified"], item["root"], item["path"].casefold()))
+  entries: list[dict[str, Any]] = []
+  for item in scanned:
+    if item["root"] not in selected_roots:
+      continue
+    relative_path = item["path"]
+    if kind_filter != "all" and item["kind"] != kind_filter:
+      continue
+    if exact_path:
+      parent_path = relative_path.casefold().rpartition("/")[0]
+      if parent_path != path_prefix_key:
+        continue
+    elif path_prefix and not (
+      relative_path.casefold() == path_prefix_key
+      or relative_path.casefold().startswith(f"{path_prefix_key}/")
+    ):
+      continue
+    if query and query not in relative_path.casefold():
+      continue
+    entries.append(item)
+
   total = len(entries)
   page = entries[offset : offset + limit]
   return {

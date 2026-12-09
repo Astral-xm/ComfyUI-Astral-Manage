@@ -12,6 +12,7 @@ from server import PromptServer
 
 from .asset_library import (
   AssetPathError,
+  clear_asset_scan_cache,
   create_thumbnail,
   list_assets,
   list_asset_tree,
@@ -941,6 +942,7 @@ async def post_asset_rename(request: web.Request) -> web.Response:
   except Exception as error:
     print(f"[ComfyUI-Astral-Manage] Asset rename failed: {error}")
     return _error("Failed to batch rename assets", 500)
+  clear_asset_scan_cache()
   return web.json_response(result, headers=NO_STORE_HEADERS)
 
 
@@ -969,6 +971,7 @@ async def post_asset_recycle(request: web.Request) -> web.Response:
   except Exception as error:
     print(f"[ComfyUI-Astral-Manage] Asset recycle failed: {error}")
     return _error("Failed to move assets to the recycle bin", 500)
+  clear_asset_scan_cache()
   return web.json_response(result, headers=NO_STORE_HEADERS)
 
 

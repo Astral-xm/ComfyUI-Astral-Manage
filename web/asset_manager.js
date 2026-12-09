@@ -604,6 +604,23 @@ function sourceLink(url, label) {
   return link;
 }
 
+const openCustomDropdowns = new Set();
+let customDropdownDismissBound = false;
+
+function bindCustomDropdownDismiss() {
+  if (customDropdownDismissBound) return;
+  customDropdownDismissBound = true;
+  document.addEventListener("pointerdown", (event) => {
+    for (const dropdown of [...openCustomDropdowns]) {
+      if (!dropdown.wrapper.isConnected) {
+        openCustomDropdowns.delete(dropdown);
+      } else if (!dropdown.wrapper.contains(event.target)) {
+        dropdown.close();
+      }
+    }
+  });
+}
+
 function createCustomDropdown(className = "") {
   const wrapper = markUntranslated(
     createElement(
@@ -634,10 +651,20 @@ function createCustomDropdown(className = "") {
   let options = [];
   let currentValue = "";
   let changeHandler = null;
+  let controller = null;
+
+  bindCustomDropdownDismiss();
 
   const close = () => {
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
+    if (controller) openCustomDropdowns.delete(controller);
+  };
+  const open = () => {
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    renderMenu();
+    if (controller) openCustomDropdowns.add(controller);
   };
   const updateLabel = () => {
     const selected =
@@ -678,14 +705,11 @@ function createCustomDropdown(className = "") {
     }
   };
 
+  controller = { wrapper, close };
+
   trigger.addEventListener("click", () => {
-    const opening = menu.hidden;
-    menu.hidden = !opening;
-    trigger.setAttribute("aria-expanded", String(opening));
-    if (opening) renderMenu();
-  });
-  document.addEventListener("pointerdown", (event) => {
-    if (!wrapper.contains(event.target)) close();
+    if (menu.hidden) open();
+    else close();
   });
   wrapper.addEventListener("keydown", (event) => {
     if (event.key === "Escape") close();
@@ -3683,19 +3707,30 @@ class PromptBrowser {
   }
 
   createField(labelText, input, extraClass = "", hint = "") {
-    const label = createElement(
-      "label",
+    // Composite controls such as the custom dropdown must not sit inside a
+    // <label>: the label's activation behavior re-clicks its first labelable
+    // control when an inner button is pressed, which reopens the menu right
+    // after an option closes it.
+    const nativeControl =
+      typeof input?.matches === "function" &&
+      input.matches("input, select, textarea");
+    const field = createElement(
+      nativeControl ? "label" : "div",
       `astral-am-field${extraClass ? ` ${extraClass}` : ""}`,
     );
     const title = createElement("span", "", labelText);
     if (hint) {
-      label.classList.add("has-help");
-      label.title = hint;
+      field.classList.add("has-help");
+      field.title = hint;
       title.title = hint;
       input.title = hint;
     }
-    label.append(title, input);
-    return label;
+    field.append(title, input);
+    if (!nativeControl) {
+      field.setAttribute("role", "group");
+      field.setAttribute("aria-label", labelText);
+    }
+    return field;
   }
 
   currentChatTask() {
