@@ -236,7 +236,6 @@ Hugging Face 与魔搭的改名识别按以下顺序进行：
 
 ```text
 GET  /assets-astral/loras/thumbnail
-GET  /assets-astral/thumbnails/proxy
 GET  /assets-astral/local-llm/models
 POST /assets-astral/prompt-processor/models
 ```

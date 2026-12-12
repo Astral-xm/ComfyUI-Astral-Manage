@@ -37,6 +37,7 @@ class ThumbnailError(ValueError):
 
 
 def validate_thumbnail_url(url: str) -> str:
+  raise ThumbnailError("Thumbnail download is disabled on this platform")
   value = str(url or "").strip()
   parsed = urlsplit(value)
   if parsed.scheme.lower() != "https":

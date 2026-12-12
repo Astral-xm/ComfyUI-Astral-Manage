@@ -5,8 +5,11 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import urllib.parse
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from typing import Any
 
 
@@ -57,6 +60,9 @@ API_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 # except reserved and link-local addresses.
 API_ALLOWED_HOSTS_ENV = "ASTRAL_MANAGE_API_ALLOWED_HOSTS"
 
+_DNS_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="astral-dns")
+DNS_TIMEOUT_SECONDS = 2.0
+
 
 class PromptDataError(ValueError):
   pass
@@ -94,13 +100,26 @@ def _blocked_api_host(host: str) -> bool:
   try:
     address = ipaddress.ip_address(host)
   except ValueError:
+    # Not a literal IP (host name or malformed IP): resolve it, fail closed.
+    try:
+      resolved = _DNS_EXECUTOR.submit(
+        socket.getaddrinfo,
+        host,
+        None,
+      ).result(timeout=DNS_TIMEOUT_SECONDS)
+    except (socket.gaierror, OSError, FuturesTimeoutError):
+      return True
+    if not resolved:
+      return True
+    for info in resolved:
+      try:
+        candidate = ipaddress.ip_address(info[4][0])
+      except (IndexError, TypeError, ValueError):
+        return True
+      if not candidate.is_global:
+        return True
     return False
-  return bool(
-    address.is_link_local
-    or address.is_multicast
-    or address.is_unspecified
-    or address.is_reserved
-  )
+  return not address.is_global
 
 
 def _api_base_url(value: Any) -> str:
@@ -117,7 +136,7 @@ def _api_base_url(value: Any) -> str:
   host = parsed.hostname.casefold().rstrip(".")
   if _blocked_api_host(host):
     raise PromptDataError(
-      "API address must not point to a reserved or link-local address"
+      "API address must not point to a private, loopback, link-local or non-public address"
     )
   try:
     port = parsed.port

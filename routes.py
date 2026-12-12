@@ -20,7 +20,6 @@ from .local_llm_service import (
   LocalLLMError,
   list_local_llm_models,
   list_local_llm_vision_models,
-  local_llm_models_root,
 )
 from .lora_source_cache import (
   find_lora_preview,
@@ -32,7 +31,6 @@ from .model_library import (
 )
 from .prompt_library import PromptDataError, _api_base_url
 from .skill_library import SkillLibraryError
-from .thumbnail_proxy import ThumbnailError, cache_thumbnail
 
 
 ROUTES = PromptServer.instance.routes
@@ -81,38 +79,6 @@ async def get_lora_thumbnail(request: web.Request) -> web.StreamResponse:
   content_type = mimetypes.guess_type(preview)[0] or "application/octet-stream"
   return web.FileResponse(
     preview,
-    headers={
-      "Content-Type": content_type,
-      "Content-Disposition": "inline",
-      "Cache-Control": "private, max-age=86400",
-      "X-Content-Type-Options": "nosniff",
-    },
-  )
-
-
-@ROUTES.get("/assets-astral/thumbnails/proxy")
-async def get_source_thumbnail(request: web.Request) -> web.StreamResponse:
-  url = str(request.query.get("url", "")).strip()
-  if not url:
-    return _error("Missing thumbnail URL", 400)
-  cache_directory = os.path.join(
-    folder_paths.get_temp_directory(),
-    "assets_astral_source_thumbnails",
-  )
-  try:
-    thumbnail = await asyncio.to_thread(
-      cache_thumbnail,
-      url,
-      cache_directory,
-    )
-  except ThumbnailError as error:
-    return _error(str(error), 400)
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Thumbnail proxy failed: {error}")
-    return _error("Unable to fetch model thumbnail", 502)
-  content_type = mimetypes.guess_type(thumbnail)[0] or "application/octet-stream"
-  return web.FileResponse(
-    thumbnail,
     headers={
       "Content-Type": content_type,
       "Content-Disposition": "inline",
@@ -201,7 +167,7 @@ async def get_local_llm_models(_request: web.Request) -> web.Response:
       "visionModels": vision_models,
       "total": len(models),
       "visionTotal": len(vision_models),
-      "modelsRoot": local_llm_models_root(),
+      "modelsRoot": "models/LLM",
     },
     headers=NO_STORE_HEADERS,
   )
