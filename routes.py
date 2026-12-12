@@ -49,7 +49,6 @@ from .local_llm_service import (
   list_local_llm_models,
   list_local_llm_vision_models,
   load_local_llm_config,
-  local_llm_models_root,
   save_local_llm_config,
 )
 from .lora_source_cache import (
@@ -1381,7 +1380,7 @@ def _local_llm_payload() -> dict[str, Any]:
     "visionModels": vision_models,
     "total": len(models),
     "visionTotal": len(vision_models),
-    "modelsRoot": local_llm_models_root(),
+    "modelsRoot": "models/LLM",
   }
 
 
@@ -1414,7 +1413,7 @@ async def post_local_llm_config(request: web.Request) -> web.Response:
       "visionModels": vision_models,
       "total": len(models),
       "visionTotal": len(vision_models),
-      "modelsRoot": local_llm_models_root(),
+      "modelsRoot": "models/LLM",
     }
   except LocalLLMError as error:
     return _chat_error(error)
@@ -1440,7 +1439,7 @@ async def get_local_llm_models(_request: web.Request) -> web.Response:
       "visionModels": vision_models,
       "total": len(models),
       "visionTotal": len(vision_models),
-      "modelsRoot": local_llm_models_root(),
+      "modelsRoot": "models/LLM",
     },
     headers=NO_STORE_HEADERS,
   )
