@@ -675,6 +675,11 @@ function setupPromptProcessor(node) {
     String(widgets.chat_history?.value || "").trim() !==
       '{"version":1,"skill":"","messages":[]}';
 
+  // 历史会话不进入工作流：setup 读完历史后把两个 widget 写回空默认值，
+  // 真实会话只保留在内存 state.conversations 中。
+  syncWidget(node, widgets.chat_history, JSON.stringify(EMPTY_HISTORY));
+  syncWidget(node, widgets.conversations, JSON.stringify(EMPTY_CONVERSATIONS));
+
   const root = createElement("div", "astral-pe");
   state.root = root;
   const header = createElement("div", "astral-pp-header");
@@ -1036,24 +1041,14 @@ function setupPromptProcessor(node) {
     });
   };
 
+  // 历史会话不进入工作流：持久化的两个 widget 始终写空默认值，
+  // 真实会话只保留在内存 state.conversations 中。
   const persistChatHistory = () => {
-    syncWidget(
-      node,
-      widgets.chat_history,
-      serializeHistory({
-        version: HISTORY_VERSION,
-        skill: state.conversation?.skill || "",
-        messages: state.conversation?.messages || [],
-      }),
-    );
+    syncWidget(node, widgets.chat_history, JSON.stringify(EMPTY_HISTORY));
   };
 
   const persistConversations = () => {
-    syncWidget(
-      node,
-      widgets.conversations,
-      serializeConversations(state.conversations),
-    );
+    syncWidget(node, widgets.conversations, JSON.stringify(EMPTY_CONVERSATIONS));
   };
 
   const conversationTitle = () => {
@@ -2088,6 +2083,80 @@ app.registerExtension({
     if (!nodeType.prototype.__astralPromptProcessorConfigureWrapped) {
       const originalConfigure = nodeType.prototype.configure;
       nodeType.prototype.configure = function (info) {
+        // disableSerialization 时期的工作流少存了 chat_history / conversations
+        // 两个槽（42 项）。这段自愈必须在 marker 门槛之外、originalConfigure
+        // 之前执行，否则 marker=2 的存量文件永远修不到。
+        if (
+          info &&
+          Array.isArray(info.widgets_values) &&
+          Array.isArray(this.widgets)
+        ) {
+          const targetNames = this.widgets
+            .map((widget) => widget?.name)
+            .filter(Boolean);
+          const values = info.widgets_values;
+          const chatIndex = targetNames.indexOf("chat_history");
+          const convIndex = targetNames.indexOf("conversations");
+          const sysIndex = targetNames.indexOf("system_prompt");
+          const modelIndex = targetNames.indexOf("local_model");
+          const visionIndex = targetNames.indexOf("local_vision_model");
+          if (
+            values.length === targetNames.length - 2 &&
+            chatIndex >= 0 &&
+            convIndex >= 0
+          ) {
+            // 坏件判据：第 10 槽是 .gguf 路径字符串；健康 42 项存档该槽是数字。
+            const corrupted = typeof values[10] === "string";
+            const named = info.widgets_values_named;
+            const byName = new Map();
+            if (named && typeof named === "object" && !Array.isArray(named)) {
+              for (const [key, val] of Object.entries(named)) byName.set(key, val);
+            }
+            if (byName.size === 0) {
+              // 无 named 时按当前布局跳过两个隐藏槽推定槽位。
+              const skip = new Set(["chat_history", "conversations"]);
+              let vi = 0;
+              for (const name of targetNames) {
+                if (skip.has(name)) continue;
+                byName.set(name, values[vi++]);
+              }
+            }
+            const repaired = targetNames.map((name, index) => {
+              if (corrupted) {
+                // 错位坏件：参数用节点默认值兜底，只保留可可靠识别的个性化内容。
+                return this.widgets[index]?.value ?? "";
+              }
+              return byName.has(name)
+                ? byName.get(name)
+                : this.widgets[index]?.value ?? "";
+            });
+            if (corrupted) {
+              const longText = values.find(
+                (v) => typeof v === "string" && v.length > 500,
+              );
+              const ggufs = values.filter(
+                (v) => typeof v === "string" && /\.gguf$/i.test(v),
+              );
+              const model = ggufs.find((v) => !/mmproj/i.test(v));
+              const vision = ggufs.find((v) => /mmproj/i.test(v));
+              if (longText && sysIndex >= 0) repaired[sysIndex] = longText;
+              if (model && modelIndex >= 0) repaired[modelIndex] = model;
+              if (vision && visionIndex >= 0) repaired[visionIndex] = vision;
+              if (values.length) repaired[0] = values[0];
+            }
+            // 历史会话不进入工作流：两个隐藏槽写入空默认值。
+            repaired[chatIndex] = '{"version":1,"skill":"","messages":[]}';
+            repaired[convIndex] = '{"version":1,"active":0,"items":[]}';
+            info.widgets_values = repaired;
+            const rebuiltNamed = {};
+            targetNames.forEach((name, i) => {
+              rebuiltNamed[name] = repaired[i];
+            });
+            info.widgets_values_named = rebuiltNamed;
+            info.properties ||= {};
+            info.properties.promptProcessorWidgetOrder = 2;
+          }
+        }
         // system_prompt moved from the end of the widget list to the row above
         // mode. Saved workflows store widget values positionally, so map them
         // by name from the old order (system_prompt last) to the current order.

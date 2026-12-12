@@ -754,7 +754,7 @@ class AstralPromptProcessor:
           {
             "default": EMPTY_PROMPT_PROCESSOR_HISTORY,
             "multiline": True,
-            "tooltip": "Multi-turn history saved by the node panel with the workflow.",
+            "tooltip": "Multi-turn history kept in memory for the current session only; not saved with the workflow and cleared when ComfyUI exits.",
           },
         ),
         "conversations": (
@@ -762,7 +762,7 @@ class AstralPromptProcessor:
           {
             "default": EMPTY_PROMPT_PROCESSOR_CONVERSATIONS,
             "multiline": True,
-            "tooltip": "Conversation list saved by the node panel with the workflow.",
+            "tooltip": "Conversation list kept in memory for the current session only; not saved with the workflow and cleared when ComfyUI exits.",
           },
         ),
         "system_prompt": (
@@ -784,7 +784,7 @@ class AstralPromptProcessor:
           "BOOLEAN",
           {
             "default": False,
-            "tooltip": "Send the saved conversation history with each request.",
+            "tooltip": "Send the current session's conversation history with each request.",
           },
         ),
         "seed": (
