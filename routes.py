@@ -2,11 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import mimetypes
-import os
 from typing import Any
 
-import folder_paths
 from aiohttp import web
 from server import PromptServer
 
@@ -21,14 +18,6 @@ from .local_llm_service import (
   list_local_llm_models,
   list_local_llm_vision_models,
 )
-from .lora_source_cache import (
-  find_lora_preview,
-)
-from .model_library import (
-  ModelPathError,
-  normalized_model_name_lookup,
-  normalize_relative_path,
-)
 from .prompt_library import PromptDataError, _api_base_url
 from .skill_library import SkillLibraryError
 
@@ -42,49 +31,6 @@ def _error(message: str, status: int) -> web.Response:
     {"error": message},
     status=status,
     headers=NO_STORE_HEADERS,
-  )
-
-
-@ROUTES.get("/assets-astral/loras/thumbnail")
-async def get_lora_thumbnail(request: web.Request) -> web.StreamResponse:
-  file = str(request.query.get("file", "")).strip()
-  if not file:
-    return _error("Missing LoRA file parameter", 400)
-  try:
-    available_files = await asyncio.to_thread(
-      folder_paths.get_filename_list,
-      "loras",
-    )
-    normalized_file = normalize_relative_path(file)
-    registered_file = normalized_model_name_lookup(available_files).get(
-      normalized_file
-    )
-    if not registered_file:
-      return _error("This LoRA file was not found locally", 404)
-    full_path = await asyncio.to_thread(
-      folder_paths.get_full_path,
-      "loras",
-      registered_file,
-    )
-    if not full_path or not os.path.isfile(full_path):
-      return _error("The local LoRA file does not exist or cannot be accessed", 404)
-    preview = await asyncio.to_thread(find_lora_preview, full_path)
-  except ModelPathError as error:
-    return _error(str(error), 400)
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Unable to read LoRA thumbnail: {error}")
-    return _error("Unable to read the LoRA thumbnail", 500)
-  if not preview:
-    return _error("This LoRA has no local thumbnail", 404)
-  content_type = mimetypes.guess_type(preview)[0] or "application/octet-stream"
-  return web.FileResponse(
-    preview,
-    headers={
-      "Content-Type": content_type,
-      "Content-Disposition": "inline",
-      "Cache-Control": "private, max-age=86400",
-      "X-Content-Type-Options": "nosniff",
-    },
   )
 
 

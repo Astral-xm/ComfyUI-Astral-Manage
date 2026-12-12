@@ -9,7 +9,6 @@ const MAIN_ROW_HEIGHT = 20;
 const TRIGGER_ROW_HEIGHT = 26;
 const HEADER_HEIGHT = 20;
 const BUTTON_HEIGHT = 20;
-const THUMBNAIL_PREFERENCE = "assets-astral.show-lora-thumbnails";
 
 let loraNamesPromise = null;
 let lastPointerEvent = null;
@@ -195,29 +194,6 @@ function normalizeTriggers(triggers) {
       text: String(trigger?.text ?? ""),
     };
   });
-}
-
-function showLoraThumbnails() {
-  try {
-    return window.localStorage?.getItem(THUMBNAIL_PREFERENCE) !== "false";
-  } catch {
-    return true;
-  }
-}
-
-function setShowLoraThumbnails(value) {
-  try {
-    window.localStorage?.setItem(THUMBNAIL_PREFERENCE, value ? "true" : "false");
-  } catch {
-    // Preferences remain available for this session when storage is blocked.
-  }
-}
-
-function thumbnailProxyUrl(url) {
-  if (String(url || "").startsWith("/assets-astral/loras/thumbnail?")) {
-    return url;
-  }
-  return `/assets-astral/thumbnails/proxy?url=${encodeURIComponent(url)}`;
 }
 
 function normalizeRow(value) {
