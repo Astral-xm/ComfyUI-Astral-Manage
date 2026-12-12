@@ -331,9 +331,9 @@ def _prompt_processor_api_config(
   api_response_format: Any,
   api_reasoning_effort: Any,
 ) -> dict[str, Any]:
-  from .prompt_library import DEFAULT_API_CONFIG
+  from .prompt_library import DEFAULT_API_CONFIG, _api_base_url
 
-  base = _text(profile.get("baseUrl")).rstrip("/")
+  base = _api_base_url(profile.get("baseUrl")).rstrip("/")
   model = _text(profile.get("model"))
   if not base:
     raise ValueError(

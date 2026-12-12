@@ -24,8 +24,6 @@ from .local_llm_service import (
 )
 from .lora_source_cache import (
   find_lora_preview,
-  load_lora_source_cache,
-  persist_lora_source_result,
 )
 from .model_library import (
   ModelPathError,
@@ -34,7 +32,6 @@ from .model_library import (
 )
 from .prompt_library import PromptDataError, _api_base_url
 from .skill_library import SkillLibraryError
-from .source_resolver import resolve_lora_sources
 from .thumbnail_proxy import ThumbnailError, cache_thumbnail
 
 
@@ -48,116 +45,6 @@ def _error(message: str, status: int) -> web.Response:
     status=status,
     headers=NO_STORE_HEADERS,
   )
-
-
-async def _resolve_lora_sources_cached(
-  file: str,
-  full_path: str,
-  *,
-  refresh: bool,
-) -> dict[str, Any]:
-  if not refresh:
-    cached = await asyncio.to_thread(
-      load_lora_source_cache,
-      file,
-      full_path,
-    )
-    if cached:
-      return cached
-  result = await resolve_lora_sources(
-    file,
-    full_path,
-    refresh=refresh,
-  )
-  try:
-    return await asyncio.to_thread(
-      persist_lora_source_result,
-      file,
-      full_path,
-      result,
-    )
-  except Exception as error:
-    print(
-      "[ComfyUI-Astral-Manage] Unable to persist LoRA source cache for "
-      f"{file}: {error}"
-    )
-    result["cacheWarning"] = (
-      "Query succeeded, but the local cache file could not be written"
-    )
-    return result
-
-
-@ROUTES.get("/assets-astral/loras/info")
-async def get_lora_info(request: web.Request) -> web.Response:
-  file = str(request.query.get("file", "")).strip()
-  if not file:
-    return _error("Missing LoRA file parameter", 400)
-
-  try:
-    available_files = await asyncio.to_thread(
-      folder_paths.get_filename_list,
-      "loras",
-    )
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Unable to list LoRAs: {error}")
-    return _error("Unable to read the local LoRA list", 500)
-  try:
-    normalized_file = normalize_relative_path(file)
-  except ModelPathError as error:
-    return _error(str(error), 400)
-  registered_file = normalized_model_name_lookup(available_files).get(
-    normalized_file
-  )
-  if not registered_file:
-    return _error("This LoRA file was not found locally", 404)
-
-  file_path = await asyncio.to_thread(
-    folder_paths.get_full_path,
-    "loras",
-    registered_file,
-  )
-  if not file_path or not os.path.isfile(file_path):
-    return _error("The local LoRA file does not exist or cannot be accessed", 404)
-
-  refresh_value = str(request.query.get("refresh", "")).strip().lower()
-  refresh = bool(refresh_value) and refresh_value not in {"0", "false", "no"}
-
-  try:
-    result = await _resolve_lora_sources_cached(
-      normalized_file,
-      file_path,
-      refresh=refresh,
-    )
-  except Exception as error:
-    print(f"[ComfyUI-Astral-Manage] Unexpected LoRA detail error: {error}")
-    return _error("Internal error while fetching LoRA model details", 500)
-
-  sources = result.get("sources", {})
-  civitai = sources.get("civitai", {}) if isinstance(sources, dict) else {}
-  info = {
-    "file": file,
-    "name": civitai.get("name") or file,
-    "url": civitai.get("url"),
-    "sha256": result.get("sha256"),
-    "baseModel": civitai.get("baseModel"),
-    "recommendedStrength": result.get("recommendedStrength"),
-    "recommendedStrengthSource": result.get("recommendedStrengthSource"),
-    "triggers": result.get("triggers", []),
-    "triggersSource": result.get("triggersSource"),
-    "thumbnailUrl": result.get("thumbnailUrl"),
-    "thumbnailLocalUrl": result.get("thumbnailLocalUrl"),
-    "thumbnailSource": result.get("thumbnailSource"),
-    "modelId": civitai.get("modelId"),
-    "modelVersionId": civitai.get("modelVersionId"),
-    "sources": sources,
-    "metadata": result.get("metadata", {}),
-    "searchQueries": result.get("searchQueries", []),
-    "refreshedAt": result.get("refreshedAt"),
-    "cachedAt": result.get("cachedAt"),
-    "cache": result.get("cache"),
-    "cacheWarning": result.get("cacheWarning"),
-  }
-  return web.json_response(info, headers=NO_STORE_HEADERS)
 
 
 @ROUTES.get("/assets-astral/loras/thumbnail")

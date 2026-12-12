@@ -19,7 +19,6 @@ ComfyUI 节点合集（精简版），包含 `Multi-LoRA Loader`、`String Mode 
 | `System Prompt` | `Astral/Prompt` | 将已保存的系统提示词模板放到画布并输出 `STRING` |
 | `Prompt Processor` | `Astral/Prompt` | 节点内配置 API / 本地 GGUF 的可折叠提示词对话节点 |
 | `Prompt Skill Loader` | `Astral/Prompt` | 从节点包或本机文件加载 Skill，供 `Prompt Processor` 使用 |
-| LoRA 信息面板 | `Multi-LoRA Loader` 节点内 | C站 / Hugging Face / 魔搭查询来源、推荐强度、触发词与缩略图 |
 
 ## 安装
 
@@ -110,13 +109,10 @@ masterpiece,cinematic,
 3. 点击强度右侧的 `+` 添加触发词，每个 LoRA 最多 6 个；触发词固定每行两个。
 4. 点击触发词输入区域编辑文字，点击编号或复选框控制是否输出。
 5. 右击 LoRA 行或触发词区域会显示与 rgthree 源节点一致的菜单。
-6. 点击 LoRA 行内的 `i` 打开模型详情窗口，可查看 C站、Hugging Face、魔搭社区的可点击模型页，以及自动汇总的推荐强度和触发词。
-7. 点击 `Fetch model details` 会同时查询 C站、Hugging Face 和魔搭社区。C站结果会按本地文件 SHA256 精确匹配；Hugging Face 和魔搭会验证候选仓库的文件哈希，并在界面标出匹配级别。C站缺少推荐强度或触发词时，会依次尝试从 Hugging Face、魔搭的模型卡读取。推荐强度只在详情窗口展示范围，不修改节点中的强度；触发词会自动填入节点。失败时窗口保留并显示具体原因，不会关闭当前 ComfyUI 页面。
-8. 将 `STRING` 输出连接到需要字符串输入的节点。
+6. 将 `STRING` 输出连接到需要字符串输入的节点。
 
 LoRA 开关只控制模型加载；触发词是否输出由各自的勾选框控制。
 
-推荐信息按 C站、Hugging Face、魔搭的顺序选择；触发词独立执行相同顺序。C站只使用描述中的推荐/建议权重，或示例图中该 LoRA 版本的实际权重。Hugging Face 和魔搭只从文件 SHA256 精确匹配仓库的模型卡中读取明确标注的推荐权重、`instance_prompt` 或触发词字段。推荐强度始终只用于展示，节点中的强度由用户手填；触发词可以使用拉取结果自动填入。没有可靠数据时不会修改现有触发词，并会显示“未找到可靠推荐强度/触发词”。
 
 Hugging Face 和魔搭的候选即使按名称或 Safetensors 元数据找到，只要文件哈希未确认，就不会自动把模型卡参数写入节点，避免把其他变体的推荐值误用到当前 LoRA。
 
@@ -126,8 +122,6 @@ Hugging Face 与魔搭的改名识别按以下顺序进行：
 2. 读取 `.safetensors` 头部 `__metadata__` 中的标题、输出名等字段，并作为搜索别名。
 3. 如果 C站已按 SHA256 精确命中，使用 C站的标准模型名引导 Hugging Face / 魔搭搜索。
 4. 以上都未命中时，才回退到本地文件名候选。
-
-界面会分别显示 `SHA256 精确匹配`、`Safetensors 元数据候选`、`C站哈希对应的名称引导候选` 或 `名称候选，未经文件哈希确认`。只有第一种是文件级确定匹配。
 
 ## String Mode Selector
 
@@ -241,7 +235,6 @@ Hugging Face 与魔搭的改名识别按以下顺序进行：
 ## HTTP 接口
 
 ```text
-GET  /assets-astral/loras/info
 GET  /assets-astral/loras/thumbnail
 GET  /assets-astral/thumbnails/proxy
 GET  /assets-astral/local-llm/models

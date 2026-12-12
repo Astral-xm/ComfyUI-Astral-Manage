@@ -15,7 +15,6 @@ let loraNamesPromise = null;
 let lastPointerEvent = null;
 let lastContextMenuEvent = null;
 let lastAstralContextMenuAt = 0;
-let loraInfoDialogPromise = null;
 let activeTriggerEditor = null;
 let pendingCursorRestoreCanvas = null;
 const INFO_STYLE_URL = "/extensions/ComfyUI-Astral-Manage/multi_lora_loader.css";
@@ -143,21 +142,6 @@ function drawSmallButton(ctx, x, y, width, height, label, enabled = true, color 
   ctx.restore();
 }
 
-function drawInfoButton(ctx, x, y, size, enabled = true) {
-  ctx.save();
-  roundRect(ctx, x, y, size, size, 3);
-  ctx.fillStyle = "rgba(255,255,255,0.06)";
-  ctx.strokeStyle = enabled ? "#aaa" : "#666";
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = enabled ? "#ddd" : "#777";
-  ctx.font = `bold italic ${Math.max(11, size * 0.68)}px sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("i", x + size / 2, y + size / 2 + 0.5);
-  ctx.restore();
-}
-
 function drawStrength(ctx, x, y, height, value) {
   const arrowWidth = 9;
   const numberWidth = 32;
@@ -273,410 +257,6 @@ function ensureInfoStyles() {
   link.href = INFO_STYLE_URL;
   link.dataset.assetsAstralStyles = "true";
   document.head.append(link);
-}
-
-class AstralLoraInfoDialog {
-  constructor(DialogBase, lora, widget, node) {
-    ensureInfoStyles();
-    this.lora = lora;
-    this.widget = widget;
-    this.node = node;
-    this.info = null;
-    this.fetching = false;
-    this.error = "";
-    this.notice = "";
-    this.noticeKind = "";
-    this.dialog = new DialogBase({
-      class: "rgthree-info-dialog astral-lora-info-dialog",
-      title: this.getTitle(),
-      content: "",
-      onBeforeClose: () => true,
-    });
-    this.render();
-  }
-
-  getTitle() {
-    return this.info?.name || this.lora || "LoRA";
-  }
-
-  show() {
-    this.dialog.show();
-  }
-
-  createRow(label, value) {
-    const row = document.createElement("div");
-    row.className = "astral-info-row";
-
-    const key = document.createElement("div");
-    key.className = "astral-info-label";
-    key.textContent = label;
-
-    const content = document.createElement("div");
-    content.className = "astral-info-value";
-    if (value instanceof Node) {
-      content.append(value);
-    } else {
-      content.textContent = String(value ?? "");
-    }
-
-    row.append(key, content);
-    return row;
-  }
-
-  createMuted(text) {
-    const span = document.createElement("span");
-    span.className = "astral-info-muted";
-    span.textContent = text;
-    return span;
-  }
-
-  getSource(sourceName) {
-    const source = this.info?.sources?.[sourceName];
-    if (source) return source;
-    if (sourceName === "civitai" && this.info?.url) {
-      return {
-        ok: true,
-        url: this.info.url,
-        match: "sha256",
-        matchLabel: "Exact SHA256 match",
-      };
-    }
-    return null;
-  }
-
-  createSourceLink(source, label) {
-    const link = document.createElement("a");
-    link.href = source.url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = source.url;
-    link.title = label;
-    link.addEventListener("click", (event) => event.stopPropagation());
-    return link;
-  }
-
-  appendSourceWarnings(container, source) {
-    const warnings = Array.isArray(source.warnings) ? [...source.warnings] : [];
-    const candidates = Array.isArray(source.candidates) ? source.candidates : [];
-    const hashErrors = [
-      ...new Set(
-        candidates
-          .map((candidate) => candidate?.hashVerificationError)
-          .filter(Boolean),
-      ),
-    ];
-    if (hashErrors.length) {
-      warnings.push(`Candidate file hash verification failed: ${hashErrors.join("; ")}`);
-    }
-    if (!warnings.length) return;
-
-    const warning = document.createElement("small");
-    warning.className = "astral-info-source-warning";
-    warning.textContent = `Some queries failed: ${warnings.join("; ")}`;
-    container.append(warning);
-  }
-
-  createSourceValue(sourceName, withFetchButton = false) {
-    const wrapper = document.createElement("div");
-    wrapper.className = withFetchButton ? "astral-info-fetch" : "astral-info-source";
-    const sourceWrap = document.createElement("div");
-    sourceWrap.className = "astral-info-source-body";
-    const source = this.getSource(sourceName);
-
-    if (!this.info) {
-      sourceWrap.append(this.createMuted("Not fetched yet"));
-    } else if (!source) {
-      sourceWrap.append(this.createMuted("This source returned no data."));
-    } else if (!source.ok) {
-      const error = document.createElement("span");
-      error.className = "astral-info-source-error";
-      error.textContent = source.error || "Query failed";
-      sourceWrap.append(error);
-    } else if (!source.url) {
-      sourceWrap.append(this.createMuted("No public model page found"));
-      this.appendSourceWarnings(sourceWrap, source);
-    } else {
-      const sourceLabels = {
-        civitai: "Open this LoRA on Civitai",
-        huggingface: "Open the model page on Hugging Face",
-        modelscope: "Open the model page on ModelScope",
-      };
-      sourceWrap.append(
-        this.createSourceLink(source, sourceLabels[sourceName] || "Open the model detail page"),
-      );
-
-      const candidates = Array.isArray(source.candidates) ? source.candidates : [];
-      const primary = candidates[0];
-      const matchLabel =
-        source.matchLabel ||
-        primary?.matchLabel ||
-        (sourceName === "civitai" ? "Exact SHA256 match" : "Name candidate");
-      const detail = document.createElement("small");
-      detail.className = `astral-info-match is-${source.matchType || primary?.matchType || "name"}`;
-      const matchedFile = source.matchedFile || primary?.matchedFile;
-      detail.textContent = matchedFile ? `${matchLabel}: ${matchedFile}` : matchLabel;
-      sourceWrap.append(detail);
-
-      if (candidates.length > 1) {
-        const more = document.createElement("details");
-        more.className = "astral-info-candidates";
-        more.append(
-          document.createElement("summary")
-        );
-        more.firstElementChild.textContent = `Other candidates (${candidates.length - 1})`;
-        const list = document.createElement("div");
-        for (const candidate of candidates.slice(1, 6)) {
-          if (!candidate?.url) continue;
-          list.append(
-            this.createSourceLink(
-              candidate,
-              `Open candidate: ${candidate.name || candidate.id || candidate.url}`,
-            ),
-          );
-        }
-        more.append(list);
-        sourceWrap.append(more);
-      }
-
-      this.appendSourceWarnings(sourceWrap, source);
-    }
-    wrapper.append(sourceWrap);
-
-    if (withFetchButton) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "astral-info-fetch-button";
-      button.disabled = this.fetching;
-      button.textContent = this.fetching ? "Fetching..." : "Fetch model details";
-      button.title = "Fetch model details from Civitai, Hugging Face, and ModelScope at once";
-      button.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void this.fetchInfo();
-      });
-      wrapper.append(button);
-    }
-    return wrapper;
-  }
-
-  createStrengthValue() {
-    if (!this.info) return this.createMuted("Not fetched yet");
-    const recommendation = this.info.recommendedStrength;
-    if (!recommendation?.text) {
-      return this.createMuted("No reliable recommended strength found (node unchanged)");
-    }
-
-    const wrapper = document.createElement("div");
-    wrapper.className = "astral-info-strength";
-    const value = document.createElement("strong");
-    value.textContent = recommendation.text;
-    const source = document.createElement("small");
-    source.textContent = recommendation.source || "Civitai";
-    wrapper.append(value, source);
-    return wrapper;
-  }
-
-  createTriggersValue() {
-    if (!this.info) return this.createMuted("Not fetched yet");
-    const triggers = Array.isArray(this.info.triggers) ? this.info.triggers : [];
-    if (!triggers.length) {
-      return this.createMuted("No reliable trigger words found (node unchanged)");
-    }
-
-    const wrapper = document.createElement("div");
-    wrapper.className = "astral-info-triggers";
-    triggers.forEach((trigger, index) => {
-      const chip = document.createElement("span");
-      chip.className = "astral-info-trigger";
-      if (index < MAX_TRIGGERS) chip.classList.add("is-filled");
-      chip.textContent = trigger;
-      chip.title = index < MAX_TRIGGERS ? "Added to node" : "Beyond the node limit; not added";
-      wrapper.append(chip);
-    });
-    if (triggers.length > MAX_TRIGGERS) {
-      const note = document.createElement("small");
-      note.className = "astral-info-muted";
-      note.textContent = `The node limit is ${MAX_TRIGGERS}; only the first ${MAX_TRIGGERS} were added.`;
-      wrapper.append(note);
-    }
-    if (this.info.triggersSource) {
-      const source = document.createElement("small");
-      source.className = "astral-info-muted";
-      source.textContent = `Source: ${this.info.triggersSource}`;
-      wrapper.append(source);
-    }
-    return wrapper;
-  }
-
-  createThumbnailValue() {
-    if (!this.info) return this.createMuted("Not fetched yet");
-    const thumbnailSource =
-      this.info.thumbnailLocalUrl || this.info.thumbnailUrl;
-    if (!thumbnailSource) return this.createMuted("No model thumbnail available");
-
-    const wrapper = document.createElement("div");
-    wrapper.className = "astral-info-thumbnail";
-    const toggle = document.createElement("label");
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = showLoraThumbnails();
-    checkbox.addEventListener("change", () => {
-      setShowLoraThumbnails(checkbox.checked);
-      image.hidden = !checkbox.checked;
-    });
-    toggle.append(checkbox, document.createTextNode("Show thumbnails"));
-
-    const image = document.createElement("img");
-    image.src = thumbnailProxyUrl(thumbnailSource);
-    image.alt = `${this.getTitle()} thumbnail`;
-    image.loading = "lazy";
-    image.hidden = !checkbox.checked;
-    image.addEventListener("error", () => {
-      image.hidden = true;
-    });
-    wrapper.append(toggle, image);
-    if (this.info.thumbnailSource) {
-      wrapper.append(this.createMuted(`Source: ${this.info.thumbnailSource}`));
-    }
-    return wrapper;
-  }
-
-  createStatus() {
-    if (this.error) {
-      const error = document.createElement("div");
-      error.className = "astral-info-status is-error";
-      error.textContent = `Fetch failed: ${this.error}`;
-      return error;
-    }
-    if (!this.notice) return null;
-    const status = document.createElement("div");
-    status.className = `astral-info-status is-${this.noticeKind || "info"}`;
-    status.textContent = this.notice;
-    return status;
-  }
-
-  render() {
-    const content = document.createElement("div");
-    content.className = "astral-info-content";
-
-    const table = document.createElement("div");
-    table.className = "astral-info-table";
-    table.append(
-      this.createRow("File", this.lora),
-      this.createRow("Civitai", this.createSourceValue("civitai", true)),
-      this.createRow("Hugging Face", this.createSourceValue("huggingface")),
-      this.createRow("ModelScope", this.createSourceValue("modelscope")),
-      this.createRow("Thumbnail", this.createThumbnailValue()),
-      this.createRow("Strength", this.createStrengthValue()),
-      this.createRow("Trigger words", this.createTriggersValue()),
-    );
-    content.append(table);
-
-    const status = this.createStatus();
-    if (status) content.append(status);
-    this.dialog.setContent(content);
-    this.dialog.setTitle(this.getTitle());
-  }
-
-  applyToWidget() {
-    const notes = [];
-    if (!this.widget?.value || !this.node) return "The node data is no longer available.";
-
-    const recommendation = this.info?.recommendedStrength;
-    const currentStrength = normalizeStrength(this.widget.value.strength).toFixed(2);
-    if (recommendation?.text) {
-      notes.push(
-        `Recommended strength ${recommendation.text} (${recommendation.source || "Civitai"}) is shown for reference only; the current strength ${currentStrength} is unchanged.`,
-      );
-    } else {
-      notes.push(
-        `No reliable recommended strength found; the current strength ${currentStrength} is unchanged.`,
-      );
-    }
-
-    const triggers = Array.isArray(this.info?.triggers)
-      ? this.info.triggers.map((item) => String(item).trim()).filter(Boolean)
-      : [];
-    if (triggers.length) {
-      const filled = triggers.slice(0, MAX_TRIGGERS);
-      this.widget.value.triggers = normalizeTriggers(filled);
-      notes.push(
-        `Added ${filled.length} trigger words from ${this.info?.triggersSource || "model details"}.`,
-      );
-      if (triggers.length > MAX_TRIGGERS) {
-        notes.push(`The model details returned ${triggers.length}; the extras were not added.`);
-      }
-      resizeNodeToContent(this.node);
-    } else {
-      notes.push("No reliable trigger words found; the existing triggers were kept.");
-    }
-
-    redraw(this.node);
-    return notes.join(" ");
-  }
-
-  async fetchInfo() {
-    if (this.fetching) return;
-    this.fetching = true;
-    this.error = "";
-    this.notice = "Fetching model details from Civitai, Hugging Face, and ModelScope...";
-    this.noticeKind = "info";
-    this.render();
-
-    try {
-      const requestUrl =
-        `/assets-astral/loras/info?file=${encodeURIComponent(this.lora)}` +
-        `&refresh=${Date.now()}`;
-      const response = await api.fetchApi(requestUrl, {
-        cache: "no-store",
-        headers: { "Cache-Control": "no-cache" },
-      });
-      const text = await response.text();
-      let payload = null;
-      try {
-        payload = text ? JSON.parse(text) : null;
-      } catch {
-        throw new Error("The node backend returned unparseable data");
-      }
-      if (!response.ok || payload?.error) {
-        throw new Error(payload?.error || `Request failed (HTTP ${response.status})`);
-      }
-
-      this.info = payload;
-      const sources = payload?.sources || {};
-      const failures = Object.entries(sources)
-        .filter(([, source]) => !source?.ok)
-        .map(([name]) => {
-          if (name === "civitai") return "Civitai";
-          if (name === "huggingface") return "Hugging Face";
-          if (name === "modelscope") return "ModelScope";
-          return name;
-        });
-      this.noticeKind = failures.length ? "warning" : "success";
-      this.notice = failures.length
-        ? `Details fetched; ${failures.join(", ")} did not succeed, and results from the other sources were kept. ${this.applyToWidget()}`
-        : `Details fetched successfully. ${this.applyToWidget()}`;
-    } catch (error) {
-      this.error = String(error?.message || error || "Unknown error");
-      this.notice = "";
-      this.noticeKind = "";
-      console.warn("[Astral Asset Management] LoRA model detail fetch failed.", error);
-    } finally {
-      this.fetching = false;
-      this.render();
-    }
-  }
-}
-
-async function showLoraInfoDialog(lora, widget, node) {
-  if (!lora || lora === "None") return;
-  try {
-    loraInfoDialogPromise ??= import("../../rgthree/common/dialog.js");
-    const { RgthreeDialog } = await loraInfoDialogPromise;
-    new AstralLoraInfoDialog(RgthreeDialog, lora, widget, node).show();
-  } catch (error) {
-    console.error("[Astral Asset Management] Unable to open the LoRA info dialog.", error);
-  }
 }
 
 function redraw(node) {
@@ -991,20 +571,16 @@ class AstralLoraRowWidget {
     const plusX = width - margin - plusWidth;
     const strengthWidth = 56;
     const strengthX = plusX - strengthWidth - 8;
-    const infoSize = 14;
-    const infoX = strengthX - infoSize - 6;
     const toggleX = margin;
     const toggleWidth = 24;
     const labelX = toggleX + toggleWidth + 7;
-    const labelWidth = Math.max(30, infoX - labelX - 6);
+    const labelWidth = Math.max(30, strengthX - labelX - 6);
     return {
       margin,
       plusX,
       plusWidth,
       strengthX,
       strengthWidth,
-      infoX,
-      infoSize,
       toggleX,
       toggleWidth,
       labelX,
@@ -1075,14 +651,6 @@ class AstralLoraRowWidget {
       fitText(ctx, this.value.lora || "None", layout.labelWidth),
       layout.labelX,
       midY,
-    );
-
-    drawInfoButton(
-      ctx,
-      layout.infoX,
-      y + 3,
-      layout.infoSize,
-      Boolean(this.value.lora && this.value.lora !== "None"),
     );
 
     drawStrength(ctx, layout.strengthX, y, MAIN_ROW_HEIGHT, this.value.strength);
@@ -1184,14 +752,6 @@ class AstralLoraRowWidget {
         this.value.lora = lora || null;
         node.setDirtyCanvas?.(true, true);
       });
-      return true;
-    }
-
-    if (
-      inMainRow &&
-      inside(x, y, layout.infoX, mainY + 3, layout.infoSize, layout.infoSize)
-    ) {
-      showLoraInfoDialog(this.value.lora, this, node);
       return true;
     }
 
@@ -1323,11 +883,6 @@ function showLoraWidgetContextMenu(node, widget, event) {
   const canMoveDown = Boolean(node.widgets[index + 1]?.name?.startsWith("lora_"));
   new LiteGraph.ContextMenu(
     [
-      {
-        content: "ℹ️ Show Info",
-        callback: () => showLoraInfoDialog(widget.value?.lora, widget, node),
-      },
-      null,
       {
         content: `${widget.value?.on ? "⚫" : "🟢"} Toggle ${widget.value?.on ? "Off" : "On"}`,
         callback: () => {
