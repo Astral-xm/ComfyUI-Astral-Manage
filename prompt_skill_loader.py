@@ -82,7 +82,7 @@ def _inline_payload(name: str, content: str) -> dict[str, Any] | None:
 
 class AstralPromptSkillLoader:
   NAME = "Prompt Skill Loader"
-  CATEGORY = "Astral/Prompt"
+  CATEGORY = "⭐ Astral/LLM"
   SEARCH_ALIASES = ["astral"]
   DESCRIPTION = (
     "Loads this pack's Skill or any local .md/.txt file and outputs it for "

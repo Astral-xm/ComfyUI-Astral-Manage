@@ -523,7 +523,7 @@ class AstralImageLoadEditor(io.ComfyNode):
         return io.Schema(
             node_id="ImageLoadEditor",
             display_name="Load Image & Edit",
-            category="Image Astral",
+            category="⭐ Astral/Image",
             description=(
                 "Upload and preview an image, then crop and rotate it; supports "
                 "resizing by resolution, scale factor, width, or height, plus "

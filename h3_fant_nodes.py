@@ -297,7 +297,7 @@ class MiniMaxH3MediaLoaderFantastic(io.ComfyNode):
                 "slots. A video's soundtrack can be split off and paired with it "
                 "automatically."
             ),
-            category="conditioning/video_models",
+            category="⭐ Astral/Video",
             inputs=[
                 io.String.Input(
                     "media_state",
@@ -405,7 +405,7 @@ class MiniMaxH3ReferenceSplitter(io.ComfyNode):
                 "Split a MiniMax H3 references bundle into individual picture / video / "
                 "video_audio / audio / string slots for the H3 reference nodes."
             ),
-            category="conditioning/video_models",
+            category="⭐ Astral/Video",
             inputs=[
                 H3_REFS.Input("references"),
                 io.DynamicCombo.Input(

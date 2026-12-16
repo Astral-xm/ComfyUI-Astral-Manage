@@ -1,5 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { syncH3MediaInputs } from "./h3_media_inputs.js";
 
 const NODE_ID = "MiniMaxH3MultimodalChat";
 const MIN_HEIGHT = 300;
@@ -749,6 +750,8 @@ function setupChatNode(node) {
     historyWidget.value = conversations.items[conversations.active]?.history || "[]";
     syncApiKeyInput();
     window.setTimeout(() => {
+      syncH3MediaInputs(node);
+      refreshMediaTokens();
       render();
       renderSidebar();
       updateSkillBar();
@@ -760,8 +763,11 @@ function setupChatNode(node) {
   const originalOnConnectionsChange = node.onConnectionsChange;
   node.onConnectionsChange = function (type, index, connected, linkInfo) {
     const result = originalOnConnectionsChange?.apply(this, arguments);
-    refreshMediaTokens();
-    refreshPromptLink();
+    window.setTimeout(() => {
+      syncH3MediaInputs(node);
+      refreshMediaTokens();
+      refreshPromptLink();
+    }, 0);
     return result;
   };
 
@@ -776,7 +782,9 @@ function setupChatNode(node) {
   };
 
   node.setSize([Math.max(node.size?.[0] || 0, 480), Math.max(node.size?.[1] || 0, 470)]);
+  syncH3MediaInputs(node);
   window.setTimeout(() => {
+    syncH3MediaInputs(node);
     updateChatLayout();
     render();
     renderSidebar();
@@ -785,9 +793,15 @@ function setupChatNode(node) {
   }, 0);
 }
 
+// H3 reference media no longer uses autogrow group heads; plain dotted
+// inputs are grown/shrunk by web/h3_media_inputs.js.
+
+
 app.registerExtension({
   name: "ComfyUI.MiniMaxH3MultimodalChat.UI",
   nodeCreated(node) {
-    if (node.constructor?.comfyClass === NODE_ID) setupChatNode(node);
+    if (node.constructor?.comfyClass !== NODE_ID) return;
+    syncH3MediaInputs(node);
+    setupChatNode(node);
   },
 });

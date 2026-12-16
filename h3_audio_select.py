@@ -33,7 +33,7 @@ class MiniMaxH3AudioSelect(io.ComfyNode):
                 "remix/unlock -> generated_audio (VAE decoded). Link audio_mode "
                 "from MiniMax H3 Unified to Video to keep both nodes in sync."
             ),
-            category="model/conditioning/minimax/unified",
+            category="⭐ Astral/Video",
             inputs=[
                 io.Audio.Input(
                     "source_audio",

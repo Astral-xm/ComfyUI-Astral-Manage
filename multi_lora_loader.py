@@ -53,7 +53,7 @@ def collect_trigger_words(inputs: dict[str, Any]) -> str:
 
 class AstralAssetLoraLoader:
   NAME = "Multi-LoRA Loader"
-  CATEGORY = "Astral/LoRA"
+  CATEGORY = "⭐ Astral/Manage"
   SEARCH_ALIASES = ["astral"]
   DESCRIPTION = (
     "Loads multiple LoRAs and outputs selected trigger words separated by commas, "

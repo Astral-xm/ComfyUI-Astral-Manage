@@ -730,7 +730,7 @@ def build_prompt_processor_attachments(
 
 class AstralPromptProcessor:
   NAME = "Prompt Processor"
-  CATEGORY = "Astral/Prompt"
+  CATEGORY = "⭐ Astral/LLM"
   SEARCH_ALIASES = ["astral"]
   DESCRIPTION = (
     "Node-local API or local GGUF prompt processor with a collapsible configuration "

@@ -1,6 +1,6 @@
 class AstralPrompt:
   NAME = "System Prompt"
-  CATEGORY = "Astral/Prompt"
+  CATEGORY = "⭐ Astral/LLM"
   SEARCH_ALIASES = ["astral"]
   DESCRIPTION = (
     "A saved system prompt placed on the canvas. The title and prompt widgets "

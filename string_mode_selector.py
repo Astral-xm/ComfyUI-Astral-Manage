@@ -1,6 +1,6 @@
 class AstralStringModeSelector:
   NAME = "String Mode Selector"
-  CATEGORY = "Astral/Utilities"
+  CATEGORY = "⭐ Astral/Manage"
   SEARCH_ALIASES = ["astral"]
   DESCRIPTION = (
     "Selects one titled prompt mode in the node UI and returns its prompt as "

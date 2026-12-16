@@ -342,7 +342,7 @@ class H3TiledSampler(io.ComfyNode):
         return io.Schema(
             node_id="MiniMaxH3TiledSampler",
             display_name="MiniMax H3 Tiled Sampler",
-            category="MiniMax ContextIR",
+            category="⭐ Astral/Video",
             description="用于 H3 高清分块采样，支持音画联合 Latent 并且已修复 R2V (Reference to Video) 分块拼接重复现象。",
             inputs=[
                 io.Noise.Input("noise", tooltip="随机噪声。"),

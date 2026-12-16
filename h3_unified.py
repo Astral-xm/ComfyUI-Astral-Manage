@@ -705,6 +705,44 @@ def build_unified_conditioning(
 
 # ---------------------------------------------------------------- the node
 
+
+def _strip_media_prefix(kwargs: dict, prefix: str) -> dict:
+    """Rebuild a bare-key media dict from dotted V3 input kwargs.
+
+    The dotted input names (``ref_images.ref_image_1``) are stable wire keys
+    kept for old workflows; the media pipeline below expects bare keys
+    (``ref_image_1``), which is what autogrow used to hand it.
+    """
+    return {key[len(prefix):]: value for key, value in kwargs.items()
+            if key.startswith(prefix)}
+
+
+def _plain_h3_media_inputs() -> list:
+    """18 plain dotted inputs replacing the four autogrow groups.
+
+    Names are serialized verbatim so existing links keep matching; display_name
+    removes the group prefix from the visible socket label. The frontend
+    (web/h3_media_inputs.js) grows/shrinks the visible sockets dynamically.
+    """
+    specs = (
+        ("ref_images", "ref_image", io.Image, 9,
+         "Reference image (downscaled to 2048 short edge if larger, never upscaled)"),
+        ("ref_videos", "ref_video", io.Image, 3,
+         "Reference video frames at 24 fps (2-30s; 2-15s is the trained range)"),
+        ("ref_video_audios", "ref_video_audio", io.Audio, 3,
+         "Soundtrack of the same-numbered reference video"),
+        ("ref_audios", "ref_audio", io.Audio, 3,
+         "Standalone reference audio"),
+    )
+    inputs = []
+    for group, base, io_type, limit, tooltip in specs:
+        for index in range(1, limit + 1):
+            name = f"{base}_{index}"
+            inputs.append(io_type.Input(f"{group}.{name}", display_name=name,
+                                        optional=True, tooltip=tooltip))
+    return inputs
+
+
 class MiniMaxH3UnifiedToVideo(io.ComfyNode):
     """Unified H3 conditioning: keyframes and/or reference media in one node."""
 
@@ -717,7 +755,7 @@ class MiniMaxH3UnifiedToVideo(io.ComfyNode):
                 "Fusion of MiniMax H3 Image to Video and Reference to Video: "
                 "t2va / i2va / fl2va / l2va / ref2va / hybrid with auto task detection."
             ),
-            category="model/conditioning/minimax/unified",
+            category="⭐ Astral/Video",
             inputs=[
                 io.Clip.Input("clip", tooltip="Native MiniMax H3 Qwen3-VL CLIP."),
                 io.Vae.Input("video_vae", optional=True,
@@ -744,22 +782,7 @@ class MiniMaxH3UnifiedToVideo(io.ComfyNode):
                                tooltip="'match' scales each reference image (down only, aspect-preserving) to the generation pixel area; 'max' uses a 2048px short edge for best identity fidelity but is slower."),
                 io.Image.Input("first_frame", optional=True),
                 io.Image.Input("last_frame", optional=True),
-                io.Autogrow.Input("ref_images", optional=True,
-                    template=io.Autogrow.TemplateNames(
-                        input=io.Image.Input("ref_image", tooltip="Reference image (downscaled to 2048 short edge if larger, never upscaled)"),
-                        names=[f"ref_image_{i}" for i in range(1, 10)], min=0)),
-                io.Autogrow.Input("ref_videos", optional=True,
-                    template=io.Autogrow.TemplateNames(
-                        input=io.Image.Input("ref_video", tooltip="Reference video frames at 24 fps (2-30s; 2-15s is the trained range)"),
-                        names=[f"ref_video_{i}" for i in range(1, 4)], min=0)),
-                io.Autogrow.Input("ref_video_audios", optional=True,
-                    template=io.Autogrow.TemplateNames(
-                        input=io.Audio.Input("ref_video_audio", tooltip="Soundtrack of the same-numbered reference video"),
-                        names=[f"ref_video_audio_{i}" for i in range(1, 4)], min=0)),
-                io.Autogrow.Input("ref_audios", optional=True,
-                    template=io.Autogrow.TemplateNames(
-                        input=io.Audio.Input("ref_audio", tooltip="Standalone reference audio"),
-                        names=[f"ref_audio_{i}" for i in range(1, 4)], min=0)),
+                *_plain_h3_media_inputs(),
                 io.Combo.Input(
                     "source_audio",
                     options=["off", "video_audio_1", "video_audio_2", "video_audio_3",
@@ -796,9 +819,12 @@ class MiniMaxH3UnifiedToVideo(io.ComfyNode):
                 duration=5.0, length_override=0, fps=24, mode="auto",
                 ref_image_size="match",
                 first_frame=None, last_frame=None,
-                ref_images=None, ref_videos=None, ref_video_audios=None,
-                ref_audios=None,
-                source_audio="off", audio_mode="lock", audio_strength=0.35) -> io.NodeOutput:
+                source_audio="off", audio_mode="lock", audio_strength=0.35,
+                **kwargs) -> io.NodeOutput:
+        ref_images = _strip_media_prefix(kwargs, "ref_images.")
+        ref_videos = _strip_media_prefix(kwargs, "ref_videos.")
+        ref_video_audios = _strip_media_prefix(kwargs, "ref_video_audios.")
+        ref_audios = _strip_media_prefix(kwargs, "ref_audios.")
         override = int(length_override or 0)
         if override > 0:
             length = align_frame_count(override)
