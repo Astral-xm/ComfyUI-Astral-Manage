@@ -1,13 +1,13 @@
 [project]
 name = "comfyui-astral-manage"
-version = "0.10.0"
-description = "ComfyUI node pack for LoRA stacks, prompt processing and local skill loading."
+version = "0.11.0"
+description = "ComfyUI node pack for LoRA stacks, prompt processing, local skill loading, image editing/resolution nodes and the MiniMax H3 suite."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 dependencies = []
 authors = [{ name = "Astral星芒" }]
-keywords = ["comfyui", "comfyui-nodes", "lora", "prompt"]
+keywords = ["comfyui", "comfyui-nodes", "lora", "prompt", "image-editor", "minimax-h3"]
 classifiers = [
   "License :: OSI Approved :: GNU Affero General Public License v3",
   "Programming Language :: Python :: 3",
@@ -50,4 +50,20 @@ py-modules = [
   "skill_library",
   "source_resolver",
   "thumbnail_proxy",
+  "h3_audio_lock",
+  "h3_audio_select",
+  "h3_chat",
+  "h3_chat_api",
+  "h3_context_ir",
+  "h3_fant_nodes",
+  "h3_fused",
+  "h3_media_io",
+  "h3_media_routes",
+  "h3_resolution",
+  "h3_sigma_refiner",
+  "h3_tiled_sampler",
+  "h3_unified",
+  "minimax_api",
+  "minimax_h3_nodes",
 ]
+packages = ["image_nodes"]

@@ -18,7 +18,24 @@ from .prompt_skill_loader import (
   NODE_CLASS_MAPPINGS as PROMPT_SKILL_LOADER_NODE_CLASS_MAPPINGS,
   NODE_DISPLAY_NAME_MAPPINGS as PROMPT_SKILL_LOADER_NODE_DISPLAY_NAME_MAPPINGS,
 )
+# Bundled ComfyUI-Astral-Image nodes (author: xm), see NOTICE-ComfyUI-Astral-Image.md
+from .image_nodes import (
+  NODE_CLASS_MAPPINGS as IMAGE_NODE_CLASS_MAPPINGS,
+  NODE_DISPLAY_NAME_MAPPINGS as IMAGE_NODE_DISPLAY_NAME_MAPPINGS,
+)
+# Bundled MiniMax H3 nodes, merged from ComfyUI-MiniMax-ContextIR
+from .minimax_h3_nodes import (
+  NODE_CLASS_MAPPINGS as MINIMAX_NODE_CLASS_MAPPINGS,
+  NODE_DISPLAY_NAME_MAPPINGS as MINIMAX_NODE_DISPLAY_NAME_MAPPINGS,
+)
 from . import routes as _routes
+
+# Registers the MiniMax media-loader upload / probe / preset routes.
+try:
+  from . import h3_media_routes as _h3_media_routes  # noqa: F401
+except Exception as _exc:  # pragma: no cover
+  print(f"[ComfyUI-Astral-Manage] MiniMax media routes unavailable: {_exc}")
+
 from .local_llm_service import (
   install_global_unload_hook as _install_local_llm_unload_hook,
 )
@@ -33,6 +50,8 @@ NODE_CLASS_MAPPINGS = {
   **SYSTEM_PROMPT_NODE_CLASS_MAPPINGS,
   **PROMPT_PROCESSOR_NODE_CLASS_MAPPINGS,
   **PROMPT_SKILL_LOADER_NODE_CLASS_MAPPINGS,
+  **IMAGE_NODE_CLASS_MAPPINGS,
+  **MINIMAX_NODE_CLASS_MAPPINGS,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
   **MULTI_LORA_NODE_DISPLAY_NAME_MAPPINGS,
@@ -40,6 +59,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
   **SYSTEM_PROMPT_NODE_DISPLAY_NAME_MAPPINGS,
   **PROMPT_PROCESSOR_NODE_DISPLAY_NAME_MAPPINGS,
   **PROMPT_SKILL_LOADER_NODE_DISPLAY_NAME_MAPPINGS,
+  **IMAGE_NODE_DISPLAY_NAME_MAPPINGS,
+  **MINIMAX_NODE_DISPLAY_NAME_MAPPINGS,
 }
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

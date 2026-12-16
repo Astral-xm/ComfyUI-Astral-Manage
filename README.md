@@ -9,6 +9,8 @@
 
 ComfyUI 节点合集（精简版），包含 `Multi-LoRA Loader`、`String Mode Selector`、`SetGroup` / `GetGroup`、`System Prompt`、`Prompt Processor`、`Prompt Skill Loader`。本版本只保留节点本体，不含侧边栏资产管理器、直角曲线连线样式与快捷键扩展。
 
+自 v0.11.0 起，原 `ComfyUI-Astral-Image`（Image 节点 2 个）与 `ComfyUI-MiniMax-ContextIR`（MiniMax H3 节点 8 个）已并入本包，`main` 与 `lite` 两个分支均包含 Image 与 MiniMax 的全部功能。
+
 ## 功能一览
 
 | 模块 | 节点分类 | 功能 |
@@ -19,6 +21,9 @@ ComfyUI 节点合集（精简版），包含 `Multi-LoRA Loader`、`String Mode 
 | `System Prompt` | `Astral/Prompt` | 将已保存的系统提示词模板放到画布并输出 `STRING` |
 | `Prompt Processor` | `Astral/Prompt` | 节点内配置 API / 本地 GGUF 的可折叠提示词对话节点 |
 | `Prompt Skill Loader` | `Astral/Prompt` | 从节点包或本机文件加载 Skill，供 `Prompt Processor` 使用 |
+| `Load Image & Edit` | `Image Astral` | 图片加载、裁剪、旋转、缩放与遮罩编辑（并入自 ComfyUI-Astral-Image） |
+| `Resolution Select Latent` | `Image Astral/Size` | 按宽高比/百万像素计算尺寸并创建空 Latent（并入自 ComfyUI-Astral-Image） |
+| `MiniMax H3` 全家桶（8 节点） | `model/conditioning/minimax/unified` / `MiniMax ContextIR` / `conditioning/video_models` | `MiniMaxH3UnifiedToVideo`、`MiniMaxH3AudioSelect`、`MiniMaxH3ContextIR`、`MiniMaxH3MultimodalChat`、`MiniMaxH3MediaLoaderFantastic`、`MiniMaxH3ReferenceSplitter`、`MiniMaxH3TiledSampler`、`MiniMaxH3SigmaRefiner`（并入自 ComfyUI-MiniMax-ContextIR） |
 
 ## 安装
 
@@ -64,6 +69,8 @@ ComfyUI/custom_nodes/ComfyUI-Astral-Manage
 - `llama-cpp-python`：本地 GGUF 对话，安装方式见下节。
 - `ffmpeg`：聊天附件视频抽帧，需要位于系统 `PATH`。
 - `rgthree-comfy`：`Multi-LoRA Loader` 的对话框与菜单样式；未安装时节点仍可正常使用。
+- `av>=12.0.0`：MiniMax H3 的 `Media Loader` 用 PyAV 解码视频/音频；ComfyUI 本体已提供 `av>=17.1.0`，系统 `ffmpeg` / `ffprobe` 同样可作为回退。
+- `torchaudio`：随 ComfyUI 的 torch 环境安装，用于 MiniMax H3 `Unified to Video` / 音频锁定的重采样。
 
 ### 本地 GGUF 对话
 
@@ -237,6 +244,13 @@ Hugging Face 与魔搭的改名识别按以下顺序进行：
 ```text
 GET  /assets-astral/local-llm/models
 POST /assets-astral/prompt-processor/models
+GET  /minimax_h3_astral/capabilities
+POST /minimax_h3_astral/probe
+GET  /minimax_h3_astral/presets
+POST /minimax_h3_astral/presets/save
+POST /minimax_h3_astral/presets/load
+POST /minimax_h3_astral/presets/delete
+POST /minimax_h3_astral/upload
 ```
 
 ### UI language
@@ -273,6 +287,28 @@ username or password are always rejected.
 - 视频附件抽帧需要系统可用的 `ffmpeg`；音频附件受所配置 API 的音频格式支持情况限制。
 - Skill 与节点内的会话历史属于本机数据，不会自动同步到其他 ComfyUI 实例。
 
+## Image 节点（并入自 ComfyUI-Astral-Image）
+
+原仓库 [ComfyUI-Astral-Image](https://github.com/Astral-xm/ComfyUI-Astral-Image)（v0.4.3，作者 xm）的全部节点已并入本包，节点 ID 与显示名保持不变，旧工作流可直接加载：
+
+- `Load Image & Edit`（`ImageLoadEditor`，分类 `Image Astral`）：在节点内上传、预览、裁剪、旋转、遮罩并缩放图片；支持按分辨率、倍率、宽度或高度缩放，以及对齐、裁切与补边。
+- `Resolution Select Latent`（`ResolutionSelectLatent`，分类 `Image Astral/Size`）：按宽高比与百万像素计算输出尺寸并创建空 Latent；也支持自定义宽高、复用接入图像的比例或精确宽高。
+
+## MiniMax H3 节点（并入自 ComfyUI-MiniMax-ContextIR）
+
+原仓库 [ComfyUI-MiniMax-ContextIR](https://github.com/Astral-xm/ComfyUI-MiniMax-ContextIR)（作者 oufeixinxinren）的全部 8 个节点与内置官方 Skills 已并入本包，节点 ID 与显示名保持不变：
+
+- `MiniMaxH3UnifiedToVideo`：本地 H3 Conditioning（t2va / i2va / fl2va / l2va / ref2va / hybrid），内置音频锁定。
+- `MiniMaxH3ContextIR`：调用 H3-Context-IR API 把普通提示词 + 媒体优化为结构化 H3 提示词。
+- `MiniMaxH3MultimodalChat`：多轮多模态对话节点，可加载内置 MiniMax 官方 Skill（本包 `skills/` 目录）。
+- `MiniMaxH3AudioSelect`：采样后按 `audio_mode` 在源音频与 VAE 解码音频之间切换。
+- `MiniMaxH3MediaLoaderFantastic`（显示名 `Media Loader`）：拖拽上传、预览、排序、音轨拆分、裁剪/抽帧、预设（路由 `/minimax_h3_astral/*`）。
+- `MiniMaxH3ReferenceSplitter`（显示名 `Reference Splitter`）：把 `references` 素材包拆成固定图/视频/视频音轨/音频/字符串槽位。
+- `MiniMaxH3TiledSampler`：分块采样器（MultiDiffusion / independent 融合、R2V 参考裁切、全局草稿、接缝精修）。
+- `MiniMaxH3SigmaRefiner`：Sigma 精修调度。
+
+媒体解码优先使用 PyAV（`av>=12.0.0`，ComfyUI 本体已自带），系统 `ffmpeg` / `ffprobe` 可作为回退；上传文件保存在 `ComfyUI/input/minimax_h3/`，预设保存在用户目录（或输出目录）下的 `minimax_h3_presets/`。
+
 ## 发布新版本（维护者）
 
 1. 修改 `pyproject.toml` 中的 `version`；确认 `PublisherId` 与 registry.comfy.org 上的发布者 ID 一致。
@@ -286,4 +322,12 @@ username or password are always rejected.
 本项目以 **GNU Affero General Public License v3.0（AGPL-3.0）** 发布。你可以在遵守许可证的前提下使用、修改和分发；通过网络提供服务时也必须提供完整源代码。
 
 依据 AGPL-3.0 第 7(b) 条，作者附加要求：复制、修改或分发本项目（含修改版），或通过网络向用户提供本项目时，**必须在 `README.md` 与 `NOTICE.md` 中完整保留原作者署名“Astral星芒”、项目名称及相关版权声明**，不得删除、隐藏、弱化、遮挡或以他人名义替换；节点与界面中不再强制显示作者信息。完整条款见 [NOTICE.md](NOTICE.md)，许可证全文见 [LICENSE](LICENSE)。
+
+### 并入的第三方来源与许可
+
+本包含并入的两个原独立节点包，其版权与许可声明一并保留：
+
+- **ComfyUI-Astral-Image**（Copyright (C) 2026 xm，AGPL-3.0）：`image_nodes/`、`web/astral.js` 及 `locales/zh/nodeDefs.json` 中的 Image 条目。完整声明见 [NOTICE-ComfyUI-Astral-Image.md](NOTICE-ComfyUI-Astral-Image.md)；节点描述中的“Author: xm (ComfyUI-Astral-Image)”署名按原作者要求保留，不得移除。
+- **ComfyUI-MiniMax-ContextIR**（Copyright (C) 2026 oufeixinxinren，GPL-3.0）：`h3_*.py`、`minimax_api.py`、`minimax_h3_nodes.py`、`web/chat_ui.js`、`web/fant_medialoader.js`、`web/unified_ui.js`、`skills/` 下的 MiniMax 官方技能，以及 [LICENSES/](LICENSES/) 中的第三方许可证文本。完整声明见 [NOTICE-ComfyUI-MiniMax-ContextIR.md](NOTICE-ComfyUI-MiniMax-ContextIR.md)。GPL-3.0 代码并入本项目后整体仍按 AGPL-3.0 发布。
+- 合并与修改说明（修改日期：2026-12-16）：Image 节点子包由 `nodes/` 重命名为 `image_nodes/`，代码逐字节保留；MiniMax 模块移至包顶层，节点注册方式由 V3 `ComfyExtension` 改为 `NODE_CLASS_MAPPINGS`（节点 ID、显示名与 schema 不变），技能目录并入 `skills/`；两包原有的 NOTICE 与许可文本以独立副本原样保留（`NOTICE-ComfyUI-Astral-Image.md`、`NOTICE-ComfyUI-MiniMax-ContextIR.md`、`LICENSES/`）。
 

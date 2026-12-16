@@ -13,3 +13,10 @@
 #
 # Optional node packs:
 #   rgthree-comfy                  (dialog and menu styling for Multi-LoRA Loader)
+#
+# Merged MiniMax H3 nodes (from ComfyUI-MiniMax-ContextIR):
+#   The Media Loader decodes video/audio with PyAV; ComfyUI core already ships
+#   av>=17.1.0, and a system ffmpeg/ffprobe on PATH also works as a fallback.
+#   torchaudio is installed with ComfyUI's torch stack (audio resampling for the
+#   MiniMax H3 Unified to Video / Audio Lock nodes).
+av>=12.0.0
