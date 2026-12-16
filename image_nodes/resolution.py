@@ -80,7 +80,7 @@ class AstralResolutionSelector(io.ComfyNode):
         return io.Schema(
             node_id="ResolutionSelectLatent",
             display_name="Resolution Select Latent",
-            category="Image Astral/Size",
+            category="⭐ Astral/Image",
             description=(
                 "Calculate output size from aspect ratio and megapixels, aligned "
                 "to a multiple; or specify width and height manually and create "

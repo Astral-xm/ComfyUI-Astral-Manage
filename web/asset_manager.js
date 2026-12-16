@@ -6687,6 +6687,8 @@ class PromptBrowser {
         ),
       );
     } else {
+      const language = getLanguage();
+      const tr = (value) => translateUiText(value, language);
       for (const tag of selected) {
         const category = this.skillTagCategoryById(tag.categoryId);
         const subcategory = this.skillTagSubcategoryById(
@@ -6698,18 +6700,18 @@ class PromptBrowser {
         );
         chip.type = "button";
         chip.style.setProperty("--tag-color", tag.color);
-        chip.title = `${this.skillTagPath(tag)} · Click to remove from inspiration`;
+        const prefix =
+          [tr(category?.name || ""), tr(subcategory?.name || "")]
+            .filter(Boolean)
+            .join(" / ") || tr("Uncategorized");
+        const label = `${prefix} / ${tr(tag.name)}`;
+        chip.title = translateUiText(
+          `${label} · Click to remove from inspiration`,
+          language,
+        );
         chip.append(
           createElement("span", "astral-am-tag-color-dot"),
-          createElement(
-            "span",
-            "",
-            `${
-              [category?.name, subcategory?.name]
-                .filter(Boolean)
-                .join(" / ") || "Uncategorized"
-            } / ${tag.name}`,
-          ),
+          createElement("span", "", label),
           createElement("span", "astral-am-inspiration-chip-remove", "×"),
         );
         chip.addEventListener("click", () => {

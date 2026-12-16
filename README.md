@@ -15,17 +15,17 @@ ComfyUI 自定义节点与资产管理合集，包含 `Multi-LoRA Loader`、`Str
 
 | 模块 | 节点分类 | 功能 |
 | --- | --- | --- |
-| `Multi-LoRA Loader` | `Astral/LoRA` | 多 LoRA 堆叠加载，每个 LoRA 最多附带 6 个触发词 |
-| `String Mode Selector` | `Astral/Utilities` | 单选模式提示词并输出字符串 |
-| `SetGroup` / `GetGroup` | `Astral/Set & Get` | 用分组保存和读取中间值 |
-| `System Prompt` | `Astral/Prompt` | 将已保存的系统提示词模板放到画布并输出 `STRING` |
-| `Prompt Processor` | `Astral/Prompt` | 节点内配置 API / 本地 GGUF 的可折叠提示词对话节点 |
-| `Prompt Skill Loader` | `Astral/Prompt` | 从节点包或本机文件加载 Skill，供 `Prompt Processor` 使用 |
+| `Multi-LoRA Loader` | `⭐ Astral/Manage` | 多 LoRA 堆叠加载，每个 LoRA 最多附带 6 个触发词 |
+| `String Mode Selector` | `⭐ Astral/Manage` | 单选模式提示词并输出字符串 |
+| `SetGroup` / `GetGroup` | `⭐ Astral/Manage` | 用分组保存和读取中间值 |
+| `System Prompt` | `⭐ Astral/LLM` | 将已保存的系统提示词模板放到画布并输出 `STRING` |
+| `Prompt Processor` | `⭐ Astral/LLM` | 节点内配置 API / 本地 GGUF 的可折叠提示词对话节点 |
+| `Prompt Skill Loader` | `⭐ Astral/LLM` | 从节点包或本机文件加载 Skill，供 `Prompt Processor` 使用 |
 | 直角曲线 | ComfyUI 设置 → 连线渲染模式 | 正交走线、圆角拐弯、平行线自动分道 |
 | `Asset Manager` | 侧边栏“资产管理”图标 | 提示词、媒体与 LoRA 的统一管理 |
-| `Load Image & Edit` | `Image Astral` | 图片加载、裁剪、旋转、缩放与遮罩编辑（并入自 ComfyUI-Astral-Image） |
-| `Resolution Select Latent` | `Image Astral/Size` | 按宽高比/百万像素计算尺寸并创建空 Latent（并入自 ComfyUI-Astral-Image） |
-| `MiniMax H3` 全家桶（8 节点） | `model/conditioning/minimax/unified` / `MiniMax ContextIR` / `conditioning/video_models` | `MiniMaxH3UnifiedToVideo`、`MiniMaxH3AudioSelect`、`MiniMaxH3ContextIR`、`MiniMaxH3MultimodalChat`、`MiniMaxH3MediaLoaderFantastic`、`MiniMaxH3ReferenceSplitter`、`MiniMaxH3TiledSampler`、`MiniMaxH3SigmaRefiner`（并入自 ComfyUI-MiniMax-ContextIR） |
+| `Load Image & Edit` | `⭐ Astral/Image` | 图片加载、裁剪、旋转、缩放与遮罩编辑（并入自 ComfyUI-Astral-Image） |
+| `Resolution Select Latent` | `⭐ Astral/Image` | 按宽高比/百万像素计算尺寸并创建空 Latent（并入自 ComfyUI-Astral-Image） |
+| `MiniMax H3` 全家桶（8 节点） | `⭐ Astral/Video` | `MiniMaxH3UnifiedToVideo`、`MiniMaxH3AudioSelect`、`MiniMaxH3ContextIR`、`MiniMaxH3MultimodalChat`、`MiniMaxH3MediaLoaderFantastic`、`MiniMaxH3ReferenceSplitter`、`MiniMaxH3TiledSampler`、`MiniMaxH3SigmaRefiner`（并入自 ComfyUI-MiniMax-ContextIR） |
 
 ## 安装
 
@@ -169,7 +169,7 @@ Hugging Face 与魔搭的改名识别按以下顺序进行：
 ### SetGroup
 
 - 每个 `SetGroup` 可以同时接入多个不同类型的命名字段，例如同一个节点同时接 `MODEL`、`CLIP`、`IMAGE` 或 `AUDIO`。
-- 每接上一个输入后，末尾会自动增加一个 `*` 空输入，可继续连接其他接口；断开连线后多余的未连接端口会自动合并，只保留末尾一个空输入；侧边线会随有效端口数量自动纵向收缩或伸展。
+- 每接上一个输入后，末尾会自动增加一个 `*` 空输入，可继续连接其他接口；每个节点最多支持 32 个输入端口；断开连线后多余的未连接端口会自动合并，只保留末尾一个空输入；侧边线会随有效端口数量自动纵向收缩或伸展。
 - 每个输入首次连接时自动继承上游输出的名称和数据类型，例如 `images` / `IMAGE`。
 - 已连接输入圆点继承上游类型颜色，例如 `MODEL` 为蓝色、`CLIP` 为黄色、`IMAGE` 为绿色；未连接的空端口显示为单个灰色圆点，不显示 `+` 或端口名。
 - 只有白色侧边线附近约 3px 的区域可以拖动整个节点，节点、端口和所有连线会一起移动；节点内部的透明区域不再形成大块隐形拖动热区。
@@ -192,7 +192,7 @@ Hugging Face 与魔搭的改名识别按以下顺序进行：
 - 在同一输出上改选类型兼容的 SetGroup 端口时会保留原有目标连线。
 - 右侧圆角竖线会随输出数量自动伸展并包住全部输出端口。
 - 名称匹配不区分大小写，但输出会继承 `SetGroup` 中的真实拼写和类型。
-- 最多生成 30 个输出；名称重复会自动合并。
+- 最多生成 32 个输出；名称重复会自动合并。
 - 同名 `SetGroup` 无法确定来源时不会静默接错；已有输出保存了 SetGroup 节点身份时会优先沿用该来源。
 - `SetGroup` 新增、改名、删除或更换类型后，`GetGroup` 会自动刷新；输出顺序变化时会尽量恢复原有目标连线。
 - 从节点输入口松开连线时，原生连线菜单会增加“获取设置节点组”；选择后会创建 `GetGroup`，优先匹配输入类型并接回目标端口。
@@ -515,8 +515,8 @@ username or password are always rejected.
 
 原仓库 [ComfyUI-Astral-Image](https://github.com/Astral-xm/ComfyUI-Astral-Image)（v0.4.3，作者 xm）的全部节点已并入本包，节点 ID 与显示名保持不变，旧工作流可直接加载：
 
-- `Load Image & Edit`（`ImageLoadEditor`，分类 `Image Astral`）：在节点内上传、预览、裁剪、旋转、遮罩并缩放图片；支持按分辨率、倍率、宽度或高度缩放，以及对齐、裁切与补边。
-- `Resolution Select Latent`（`ResolutionSelectLatent`，分类 `Image Astral/Size`）：按宽高比与百万像素计算输出尺寸并创建空 Latent；也支持自定义宽高、复用接入图像的比例或精确宽高。
+- `Load Image & Edit`（`ImageLoadEditor`，分类 `⭐ Astral/Image`）：在节点内上传、预览、裁剪、旋转、遮罩并缩放图片；支持按分辨率、倍率、宽度或高度缩放，以及对齐、裁切与补边。
+- `Resolution Select Latent`（`ResolutionSelectLatent`，分类 `⭐ Astral/Image`）：按宽高比与百万像素计算输出尺寸并创建空 Latent；也支持自定义宽高、复用接入图像的比例或精确宽高。
 
 ## MiniMax H3 节点（并入自 ComfyUI-MiniMax-ContextIR）
 

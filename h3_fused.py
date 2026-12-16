@@ -75,7 +75,7 @@ class MiniMaxH3UnifiedContextIR(io.ComfyNode):
                 "through the H3-Context-IR API to enhance the prompt. Toggle "
                 "use_context_ir off for pure local conditioning."
             ),
-            category="model/conditioning/minimax/unified",
+            category="⭐ Astral/Video",
             inputs=[
                 io.Clip.Input("clip", tooltip="Native MiniMax H3 Qwen3-VL CLIP."),
                 io.Vae.Input("video_vae", tooltip="MiniMax H3 video VAE."),

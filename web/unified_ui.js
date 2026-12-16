@@ -1,4 +1,5 @@
 import { app } from "../../scripts/app.js";
+import { syncH3MediaInputs } from "./h3_media_inputs.js";
 
 const NODE_ID = "MiniMaxH3UnifiedContextIR";
 const CONTEXT_IR_WIDGETS = ["ratio", "api_key", "base_url", "callback_url"];
@@ -53,6 +54,35 @@ app.registerExtension({
     nodeType.prototype.onConfigure = function () {
       const r = onConfigure?.apply(this, arguments);
       applyVisibility(this);
+      return r;
+    };
+  },
+});
+
+// MiniMaxH3UnifiedToVideo uses the same Prompt-Processor-style media sockets.
+app.registerExtension({
+  name: "ComfyUI.MiniMaxH3UnifiedToVideo.MediaInputs",
+  async beforeRegisterNodeDef(nodeType, nodeData) {
+    if (nodeData.name !== "MiniMaxH3UnifiedToVideo") return;
+
+    const onNodeCreated = nodeType.prototype.onNodeCreated;
+    nodeType.prototype.onNodeCreated = function () {
+      const r = onNodeCreated?.apply(this, arguments);
+      syncH3MediaInputs(this);
+      return r;
+    };
+
+    const onConfigure = nodeType.prototype.onConfigure;
+    nodeType.prototype.onConfigure = function () {
+      const r = onConfigure?.apply(this, arguments);
+      window.setTimeout(() => syncH3MediaInputs(this), 0);
+      return r;
+    };
+
+    const onConnectionsChange = nodeType.prototype.onConnectionsChange;
+    nodeType.prototype.onConnectionsChange = function () {
+      const r = onConnectionsChange?.apply(this, arguments);
+      window.setTimeout(() => syncH3MediaInputs(this), 0);
       return r;
     };
   },

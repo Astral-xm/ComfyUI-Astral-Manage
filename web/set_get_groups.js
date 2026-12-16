@@ -2,8 +2,8 @@ import { app } from "../../scripts/app.js";
 
 export const SET_GROUP_NODE = "AstralSetGroup";
 export const GET_GROUP_NODE = "AstralGetGroup";
-export const MAX_SET_PORTS = 30;
-export const MAX_GET_PORTS = 30;
+export const MAX_SET_PORTS = 32;
+export const MAX_GET_PORTS = 32;
 export const SET_GROUP_MIN_WIDTH = 80;
 export const GET_GROUP_MIN_WIDTH = 80;
 export const NODE_PACKAGE_MODULE = "custom_nodes.ComfyUI-Astral-Manage";
@@ -31,7 +31,7 @@ const SET_GET_NODE_METADATA = new Map([
     SET_GROUP_NODE,
     {
       display_name: "SetGroup",
-      category: "Astral/Set & Get",
+      category: "⭐ Astral/Manage",
       description: "Store multiple named ports and make them available to matching GetGroup nodes.",
     },
   ],
@@ -39,7 +39,7 @@ const SET_GET_NODE_METADATA = new Map([
     GET_GROUP_NODE,
     {
       display_name: "GetGroup",
-      category: "Astral/Set & Get",
+      category: "⭐ Astral/Manage",
       description: "Enter one or more SetGroup port names to expose the matching values.",
     },
   ],
@@ -1311,7 +1311,7 @@ function findSetPortEntryByPortId(graph, portId) {
 
 class AstralSetGroupNode extends LiteGraph.LGraphNode {
   static title = "SetGroup";
-  static category = "Astral/Set & Get";
+  static category = "⭐ Astral/Manage";
   static title_mode = LiteGraph.NO_TITLE ?? 1;
 
   get title_mode() {
@@ -2622,7 +2622,7 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
 
 class AstralGetGroupNode extends LiteGraph.LGraphNode {
   static title = "GetGroup";
-  static category = "Astral/Set & Get";
+  static category = "⭐ Astral/Manage";
   static title_mode = LiteGraph.NO_TITLE ?? 1;
 
   get title_mode() {

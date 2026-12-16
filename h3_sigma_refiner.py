@@ -22,7 +22,7 @@ class H3SigmaRefiner(io.ComfyNode):
             description=(
                 "对低噪点区间进行局部微雕加步，消除高速运动边缘的马赛克与像素紊乱。"
             ),
-            category="MiniMax ContextIR",
+            category="⭐ Astral/Video",
             inputs=[
                 io.Sigmas.Input("sigmas", tooltip="输入的原始噪声序列。"),
                 io.Int.Input(

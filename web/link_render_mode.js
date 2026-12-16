@@ -9,7 +9,9 @@ const CHANNEL_STEP = 10;
 const CHANNEL_TOLERANCE = 8;
 const MAX_DETOUR = 220;
 
-const frameChannels = new Map();
+const frameChannels = [];
+const frameSegments = [];
+const frameRoutePlan = new Map();
 let frameRects = [];
 let frameRectsReady = false;
 const state = { patched: false, option: false };
@@ -40,7 +42,9 @@ function collectNodeRects() {
 }
 
 function resetFrameLanes() {
-  frameChannels.clear();
+  frameChannels.length = 0;
+  frameSegments.length = 0;
+  frameRoutePlan.clear();
   frameRects = collectNodeRects();
   frameRectsReady = true;
 }
@@ -94,12 +98,14 @@ function countChannelHits(pts, channels) {
     const [x1, y1] = pts[i - 1];
     const [x2, y2] = pts[i];
     if (Math.abs(x1 - x2) > 0.01) continue;
-    const ranges = channels.get(Math.round(x1 / CHANNEL_TOLERANCE));
-    if (!ranges) continue;
     const low = Math.min(y1, y2);
     const high = Math.max(y1, y2);
-    for (const range of ranges) {
-      if (high > range[0] + 0.5 && low < range[1] - 0.5) {
+    for (const range of channels) {
+      if (
+        Math.abs(x1 - range.x) < CHANNEL_TOLERANCE &&
+        high > range.y1 + 0.5 &&
+        low < range.y2 - 0.5
+      ) {
         hits++;
         break;
       }
@@ -113,14 +119,69 @@ function registerChannels(pts, channels) {
     const [x1, y1] = pts[i - 1];
     const [x2, y2] = pts[i];
     if (Math.abs(x1 - x2) > 0.01) continue;
-    const key = Math.round(x1 / CHANNEL_TOLERANCE);
-    let ranges = channels.get(key);
-    if (!ranges) {
-      ranges = [];
-      channels.set(key, ranges);
-    }
-    ranges.push([Math.min(y1, y2), Math.max(y1, y2)]);
+    channels.push({
+      x: x1,
+      y1: Math.min(y1, y2),
+      y2: Math.max(y1, y2),
+    });
   }
+}
+
+function isBetterScore(a, b) {
+  if (!b) return true;
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i++) {
+    const diff = (a[i] || 0) - (b[i] || 0);
+    if (Math.abs(diff) > 1e-6) return diff < 0;
+  }
+  return false;
+}
+
+function isZeroScore(score) {
+  return score.every((value) => value === 0);
+}
+
+function registerSegments(pts) {
+  for (let i = 1; i < pts.length; i++) {
+    const [x1, y1] = pts[i - 1];
+    const [x2, y2] = pts[i];
+    if (Math.abs(x1 - x2) < 0.01 && Math.abs(y1 - y2) < 0.01) continue;
+    frameSegments.push({ x1, y1, x2, y2 });
+  }
+}
+
+function countCrossings(pts, segments) {
+  let hits = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [x1, y1] = pts[i - 1];
+    const [x2, y2] = pts[i];
+    const vertical = Math.abs(x1 - x2) < 0.01;
+    const horizontal = Math.abs(y1 - y2) < 0.01;
+    if (!vertical && !horizontal) continue;
+    for (let j = 0; j < segments.length; j++) {
+      const seg = segments[j];
+      if (vertical) {
+        if (Math.abs(seg.y1 - seg.y2) > 0.01) continue;
+        const low = Math.min(y1, y2);
+        const high = Math.max(y1, y2);
+        const left = Math.min(seg.x1, seg.x2);
+        const right = Math.max(seg.x1, seg.x2);
+        if (x1 > left + 0.5 && x1 < right - 0.5 && seg.y1 > low + 0.5 && seg.y1 < high - 0.5) {
+          hits += 1;
+        }
+      } else {
+        if (Math.abs(seg.x1 - seg.x2) > 0.01) continue;
+        const low = Math.min(x1, x2);
+        const high = Math.max(x1, x2);
+        const top = Math.min(seg.y1, seg.y2);
+        const bottom = Math.max(seg.y1, seg.y2);
+        if (seg.x1 > low + 0.5 && seg.x1 < high - 0.5 && y1 > top + 0.5 && y1 < bottom - 0.5) {
+          hits += 1;
+        }
+      }
+    }
+  }
+  return hits;
 }
 
 function dist(a, b) {
@@ -150,7 +211,41 @@ function dedupe(pts) {
   return out;
 }
 
-function buildRoute(linkData) {
+function straightRoute(s, e) {
+  const pts = dedupe([
+    [s.x, s.y],
+    [e.x, e.y],
+  ]);
+  return pts.length < 2 ? null : { pts, measure: measure(pts) };
+}
+
+function slotPoint(node, slot, isInput) {
+  const getter = isInput ? node.getInputPos : node.getOutputPos;
+  if (typeof getter !== "function") return null;
+  try {
+    const pos = getter.call(node, slot);
+    if (
+      pos
+      && Number.isFinite(Number(pos[0]))
+      && Number.isFinite(Number(pos[1]))
+    ) {
+      return { x: Number(pos[0]), y: Number(pos[1]) };
+    }
+  } catch {
+    // Fall back to sequential routing when slot geometry is unavailable.
+  }
+  return null;
+}
+
+function graphLinkList(graph) {
+  const links = graph?.links;
+  if (!links) return [];
+  if (typeof links.values === "function") return Array.from(links.values());
+  if (Array.isArray(links)) return links;
+  return Object.values(links);
+}
+
+function computeRoute(linkData) {
   if (linkData.startDirection !== "right" || linkData.endDirection !== "left") {
     return null;
   }
@@ -159,11 +254,7 @@ function buildRoute(linkData) {
   const e = linkData.endPoint;
 
   if (Math.abs(e.y - s.y) <= 10 && e.x - s.x >= 10) {
-    const pts = dedupe([
-      [s.x, s.y],
-      [e.x, e.y],
-    ]);
-    return pts.length < 2 ? null : { pts, measure: measure(pts) };
+    return straightRoute(s, e);
   }
 
   if (!frameRectsReady) {
@@ -212,7 +303,11 @@ function buildRoute(linkData) {
   const scorePoints = (pts) => {
     const nodeHits = countNodeHits(pts, relevant);
     const channelHits = countChannelHits(pts, frameChannels);
-    return { pts, score: nodeHits * 1000 + channelHits * 10000 };
+    const crossingHits = countCrossings(pts, frameSegments);
+    return {
+      pts,
+      score: [nodeHits, channelHits, crossingHits],
+    };
   };
 
   const forward = e.x - s.x >= PORT_STUB * 2;
@@ -223,16 +318,16 @@ function buildRoute(linkData) {
     const endX = e.x - PORT_STUB;
     for (let midX = startX; midX <= endX + 0.01; midX += CHANNEL_STEP) {
       const candidate = scorePoints(makePoints(midX));
-      if (!best || candidate.score < best.score) best = candidate;
-      if (candidate.score === 0) break;
+      if (isBetterScore(candidate.score, best?.score)) best = candidate;
+      if (isZeroScore(candidate.score)) break;
     }
     if (
       best &&
-      best.score > 0 &&
+      !isZeroScore(best.score) &&
       Math.abs((endX - startX) % CHANNEL_STEP) > 0.01
     ) {
       const candidate = scorePoints(makePoints(endX));
-      if (candidate.score < best.score) best = candidate;
+      if (isBetterScore(candidate.score, best.score)) best = candidate;
     }
   } else {
     // Backward or too-short forward: loop around so the input is entered
@@ -260,25 +355,142 @@ function buildRoute(linkData) {
       ]);
       const nodeHits = countNodeHits(pts, uRelevant, excluded);
       const channelHits = countChannelHits(pts, frameChannels);
+      const crossingHits = countCrossings(pts, frameSegments);
       const crossesSource =
         leftX > Math.min(s.x, rightX) &&
         leftX < Math.max(s.x, rightX) &&
         s.y > Math.min(detourY, e.y) &&
         s.y < Math.max(detourY, e.y);
-      const score =
-        nodeHits * 1000 +
-        channelHits * 10000 +
-        (crossesSource ? 500 : 0);
-      if (!best || score < best.score) {
+      const score = [nodeHits, channelHits, crossingHits, crossesSource ? 1 : 0];
+      if (isBetterScore(score, best?.score)) {
         best = { pts, score };
       }
-      if (score === 0) break;
+      if (isZeroScore(score)) break;
     }
   }
   if (!best) return null;
 
   registerChannels(best.pts, frameChannels);
+  registerSegments(best.pts);
   return { pts: best.pts, measure: measure(best.pts) };
+}
+
+function routeMatchesPlan(plan, linkData) {
+  const s = linkData.startPoint;
+  const e = linkData.endPoint;
+  return (
+    plan
+    && Math.abs(plan.s.x - s.x) < 0.75
+    && Math.abs(plan.s.y - s.y) < 0.75
+    && Math.abs(plan.e.x - e.x) < 0.75
+    && Math.abs(plan.e.y - e.y) < 0.75
+  );
+}
+
+function compareRoutePriority(a, b) {
+  const aForward = a.endPoint.x - a.startPoint.x >= PORT_STUB * 2;
+  const bForward = b.endPoint.x - b.startPoint.x >= PORT_STUB * 2;
+  if (aForward !== bForward) return aForward ? -1 : 1;
+  if (aForward) {
+    const aDown = a.endPoint.y >= a.startPoint.y;
+    const bDown = b.endPoint.y >= b.startPoint.y;
+    if (aDown !== bDown) return aDown ? -1 : 1;
+    if (Math.abs(a.startPoint.y - b.startPoint.y) > 0.01) {
+      return aDown
+        ? b.startPoint.y - a.startPoint.y
+        : a.startPoint.y - b.startPoint.y;
+    }
+  }
+  const aSpan = Math.abs(a.endPoint.y - a.startPoint.y);
+  const bSpan = Math.abs(b.endPoint.y - b.startPoint.y);
+  if (Math.abs(aSpan - bSpan) > 0.01) return bSpan - aSpan;
+  if (Math.abs(a.startPoint.y - b.startPoint.y) > 0.01) {
+    return b.startPoint.y - a.startPoint.y;
+  }
+  if (Math.abs(a.endPoint.y - b.endPoint.y) > 0.01) {
+    return b.endPoint.y - a.endPoint.y;
+  }
+  if (Math.abs(a.startPoint.x - b.startPoint.x) > 0.01) {
+    return a.startPoint.x - b.startPoint.x;
+  }
+  return String(a.id).localeCompare(String(b.id));
+}
+
+// Plan the whole frame before drawing so nested bundles get lanes in
+// geometry order (lower/farther connections turn first) instead of whichever
+// link the renderer visits first claiming the innermost lane.
+function planFrameRoutes() {
+  frameRoutePlan.clear();
+  const graph = app.canvas?.graph || app.graph;
+  const liteGraph = window.LiteGraph;
+  if (!graph || liteGraph?.vueNodesMode) return;
+  const RIGHT = Number(liteGraph?.RIGHT ?? 4);
+  const LEFT = Number(liteGraph?.LEFT ?? 3);
+  const straight = [];
+  const routed = [];
+  for (const link of graphLinkList(graph)) {
+    if (!link || link.parentId != null) continue;
+    if (link.origin_id == null || link.target_id == null) continue;
+    let from = null;
+    let to = null;
+    try {
+      from = graph.getNodeById?.(link.origin_id) || null;
+      to = graph.getNodeById?.(link.target_id) || null;
+    } catch {
+      from = null;
+      to = null;
+    }
+    if (!from || !to) continue;
+    const output = from.outputs?.[link.origin_slot];
+    const input = to.inputs?.[link.target_slot];
+    if (!output || !input) continue;
+    if (Number(output.dir || RIGHT) !== RIGHT) continue;
+    if (Number(input.dir || LEFT) !== LEFT) continue;
+    const s = slotPoint(from, link.origin_slot, false);
+    const e = slotPoint(to, link.target_slot, true);
+    if (!s || !e) continue;
+    const item = {
+      id: link.id,
+      startPoint: s,
+      endPoint: e,
+      startDirection: "right",
+      endDirection: "left",
+    };
+    if (Math.abs(e.y - s.y) <= 10 && e.x - s.x >= 10) {
+      straight.push(item);
+    } else {
+      routed.push(item);
+    }
+  }
+  for (const item of straight) {
+    const route = straightRoute(item.startPoint, item.endPoint);
+    if (!route) continue;
+    registerSegments(route.pts);
+    frameRoutePlan.set(String(item.id), {
+      s: item.startPoint,
+      e: item.endPoint,
+      route,
+    });
+  }
+  routed.sort(compareRoutePriority);
+  for (const item of routed) {
+    const route = computeRoute(item);
+    if (!route) continue;
+    frameRoutePlan.set(String(item.id), {
+      s: item.startPoint,
+      e: item.endPoint,
+      route,
+    });
+  }
+}
+
+function buildRoute(linkData) {
+  if (linkData.startDirection !== "right" || linkData.endDirection !== "left") {
+    return null;
+  }
+  const plan = frameRoutePlan.get(String(linkData.id));
+  if (routeMatchesPlan(plan, linkData)) return plan.route;
+  return computeRoute(linkData);
 }
 
 function emitRounded(path, pts) {
@@ -381,6 +593,7 @@ function installPatches() {
     linkData.__astralRounded = null;
     if (
       isActive() &&
+      this === app.canvas?.linkRenderer?.pathRenderer &&
       linkData.id !== "temp" &&
       linkData.id !== "dragging"
     ) {
@@ -446,6 +659,12 @@ function installPatches() {
   canvasProto.drawConnections = function (ctx, ...args) {
     if (this === app.canvas && isActive()) {
       resetFrameLanes();
+      try {
+        planFrameRoutes();
+      } catch (error) {
+        resetFrameLanes();
+        console.warn("[Astral-Manage] Right-angle curve route planning failed", error);
+      }
       return withCoreLinkRenderer(() =>
         originalDrawConnections.call(this, ctx, ...args),
       );

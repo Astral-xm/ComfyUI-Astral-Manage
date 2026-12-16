@@ -356,7 +356,7 @@ class MiniMaxH3ContextIR(io.ComfyNode):
         return io.Schema(
             node_id="MiniMaxH3ContextIR",
             display_name="MiniMax H3 Context IR",
-            category="MiniMax ContextIR",
+            category="⭐ Astral/Video",
             description=(
                 "H3-Context-IR: turn a plain prompt (+ optional media) into the "
                 "structured H3 prompt. Modes: t2va / i2va / r2va."

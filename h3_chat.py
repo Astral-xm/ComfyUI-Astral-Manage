@@ -371,6 +371,40 @@ def _build_system_text(skill: dict | None, loaded_references: list[str] | None =
     return "\n\n".join(parts)
 
 
+def _strip_media_prefix(kwargs: dict, prefix: str) -> dict:
+    """Rebuild a bare-key media dict from dotted V3 input kwargs.
+
+    The dotted input names (``ref_images.ref_image_1``) are stable wire keys
+    kept for old workflows; collect_media_inputs expects bare keys
+    (``ref_image_1``), which is what autogrow used to hand it.
+    """
+    return {key[len(prefix):]: value for key, value in kwargs.items()
+            if key.startswith(prefix)}
+
+
+def _plain_h3_media_inputs() -> list:
+    """18 plain dotted inputs replacing the four autogrow groups.
+
+    Names are serialized verbatim so existing links keep matching; display_name
+    removes the group prefix from the visible socket label. The frontend
+    (web/h3_media_inputs.js) grows/shrinks the visible sockets dynamically.
+    """
+    specs = (
+        ("ref_images", "ref_image", io.Image, 9, "Reference image"),
+        ("ref_videos", "ref_video", io.Image, 3, "Reference video frame batch"),
+        ("ref_video_audios", "ref_video_audio", io.Audio, 3,
+         "Soundtrack of the same-numbered reference video"),
+        ("ref_audios", "ref_audio", io.Audio, 3, "Standalone reference audio"),
+    )
+    inputs = []
+    for group, base, io_type, limit, tooltip in specs:
+        for index in range(1, limit + 1):
+            name = f"{base}_{index}"
+            inputs.append(io_type.Input(f"{group}.{name}", display_name=name,
+                                        optional=True, tooltip=tooltip))
+    return inputs
+
+
 class MiniMaxH3MultimodalChat(io.ComfyNode):
     """Multi-turn multimodal chat with skill loading and an external LLM API."""
 
@@ -385,7 +419,7 @@ class MiniMaxH3MultimodalChat(io.ComfyNode):
                 "@tokens such as @first_frame / @last_frame / @ref_image_N / @ref_video_N / "
                 "@ref_video_audio_N / @ref_audio_N) to reference connected H3 media."
             ),
-            category="MiniMax ContextIR",
+            category="⭐ Astral/Video",
             is_output_node=True,
             not_idempotent=True,
             inputs=[
@@ -425,22 +459,7 @@ class MiniMaxH3MultimodalChat(io.ComfyNode):
                              tooltip="Client-side history trim; the real limit is the model's context window."),
                 io.Image.Input("first_frame", optional=True),
                 io.Image.Input("last_frame", optional=True),
-                io.Autogrow.Input("ref_images", optional=True,
-                    template=io.Autogrow.TemplateNames(
-                        input=io.Image.Input("ref_image", tooltip="Reference image"),
-                        names=[f"ref_image_{i}" for i in range(1, 10)], min=0)),
-                io.Autogrow.Input("ref_videos", optional=True,
-                    template=io.Autogrow.TemplateNames(
-                        input=io.Image.Input("ref_video", tooltip="Reference video frame batch"),
-                        names=[f"ref_video_{i}" for i in range(1, 4)], min=0)),
-                io.Autogrow.Input("ref_video_audios", optional=True,
-                    template=io.Autogrow.TemplateNames(
-                        input=io.Audio.Input("ref_video_audio", tooltip="Soundtrack of the same-numbered reference video"),
-                        names=[f"ref_video_audio_{i}" for i in range(1, 4)], min=0)),
-                io.Autogrow.Input("ref_audios", optional=True,
-                    template=io.Autogrow.TemplateNames(
-                        input=io.Audio.Input("ref_audio", tooltip="Standalone reference audio"),
-                        names=[f"ref_audio_{i}" for i in range(1, 4)], min=0)),
+                *_plain_h3_media_inputs(),
                 io.String.Input("user_prompt", force_input=True, optional=True, default="",
                                 tooltip="Prompt string port; connected text auto-loads into the chat dialog. "
                                         "When connected and non-empty, the node runs in stateless single-turn mode: "
@@ -480,11 +499,12 @@ class MiniMaxH3MultimodalChat(io.ComfyNode):
         duration=5.0,
         first_frame=None,
         last_frame=None,
-        ref_images=None,
-        ref_videos=None,
-        ref_video_audios=None,
-        ref_audios=None,
+        **kwargs,
     ) -> io.NodeOutput:
+        ref_images = _strip_media_prefix(kwargs, "ref_images.")
+        ref_videos = _strip_media_prefix(kwargs, "ref_videos.")
+        ref_video_audios = _strip_media_prefix(kwargs, "ref_video_audios.")
+        ref_audios = _strip_media_prefix(kwargs, "ref_audios.")
         del conversations
         del request_id
         duration = float(duration)
