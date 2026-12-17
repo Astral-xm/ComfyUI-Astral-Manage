@@ -1,6 +1,24 @@
 .astral-lora-info-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
   width: min(720px, calc(100vw - 32px));
   max-width: 720px;
+  max-height: calc(100vh - 32px);
+}
+
+.astral-lora-info-dialog .rgthree-dialog-container-title {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.astral-lora-info-dialog.is-dragging .rgthree-dialog-container-title {
+  cursor: grabbing;
+}
+
+.astral-lora-info-dialog.is-dragging {
+  user-select: none;
 }
 
 .astral-lora-info-dialog::backdrop {

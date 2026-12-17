@@ -16,6 +16,7 @@ let lastPointerEvent = null;
 let lastContextMenuEvent = null;
 let lastAstralContextMenuAt = 0;
 let loraInfoDialogPromise = null;
+const loraInfoCache = new Map();
 let activeTriggerEditor = null;
 let pendingCursorRestoreCanvas = null;
 const INFO_STYLE_URL = "/extensions/ComfyUI-Astral-Manage/multi_lora_loader.css";
@@ -275,14 +276,25 @@ function ensureInfoStyles() {
   document.head.append(link);
 }
 
+function normalizeLoraInfo(payload, lora) {
+  if (!payload || typeof payload !== "object") return null;
+  const civitai = payload.sources?.civitai || {};
+  return {
+    ...payload,
+    name: payload.name || civitai.name || lora,
+    url: payload.url || civitai.url || null,
+  };
+}
+
 class AstralLoraInfoDialog {
   constructor(DialogBase, lora, widget, node) {
     ensureInfoStyles();
     this.lora = lora;
     this.widget = widget;
     this.node = node;
-    this.info = null;
+    this.info = loraInfoCache.get(lora) || null;
     this.fetching = false;
+    this.cacheLoadId = 0;
     this.error = "";
     this.notice = "";
     this.noticeKind = "";
@@ -292,7 +304,9 @@ class AstralLoraInfoDialog {
       content: "",
       onBeforeClose: () => true,
     });
+    this.setupDragging();
     this.render();
+    if (!this.info) void this.loadCachedInfo();
   }
 
   getTitle() {
@@ -301,6 +315,111 @@ class AstralLoraInfoDialog {
 
   show() {
     this.dialog.show();
+  }
+
+  setupDragging() {
+    const dialogElement = this.dialog.element;
+    const titleBar = dialogElement?.querySelector?.(
+      ".rgthree-dialog-container-title",
+    );
+    if (!dialogElement || !titleBar) return;
+    titleBar.title = "Drag the title bar to move the window.";
+    titleBar.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      if (
+        event.target?.closest?.(
+          "a, button, input, select, textarea, summary, [role='button'], [contenteditable='true']",
+        )
+      ) {
+        return;
+      }
+      const rect = dialogElement.getBoundingClientRect();
+      const viewportMargin = 8;
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const startLeft = rect.left;
+      const startTop = rect.top;
+      dialogElement.style.margin = "0";
+      dialogElement.style.left = `${startLeft}px`;
+      dialogElement.style.top = `${startTop}px`;
+      dialogElement.style.right = "auto";
+      dialogElement.style.bottom = "auto";
+      dialogElement.classList.add("is-dragging");
+      try {
+        titleBar.setPointerCapture?.(event.pointerId);
+      } catch {}
+      event.preventDefault();
+
+      const handleMove = (moveEvent) => {
+        if (moveEvent.pointerId !== event.pointerId) return;
+        const width = dialogElement.offsetWidth;
+        const height = dialogElement.offsetHeight;
+        const maxLeft = Math.max(
+          viewportMargin,
+          window.innerWidth - width - viewportMargin,
+        );
+        const maxTop = Math.max(
+          viewportMargin,
+          window.innerHeight - height - viewportMargin,
+        );
+        const nextLeft = clamp(
+          startLeft + moveEvent.clientX - startX,
+          viewportMargin,
+          maxLeft,
+        );
+        const nextTop = clamp(
+          startTop + moveEvent.clientY - startY,
+          viewportMargin,
+          maxTop,
+        );
+        dialogElement.style.left = `${nextLeft}px`;
+        dialogElement.style.top = `${nextTop}px`;
+        moveEvent.preventDefault?.();
+      };
+      const handleEnd = (endEvent) => {
+        if (endEvent.pointerId !== event.pointerId) return;
+        titleBar.removeEventListener("pointermove", handleMove);
+        titleBar.removeEventListener("pointerup", handleEnd);
+        titleBar.removeEventListener("pointercancel", handleEnd);
+        dialogElement.classList.remove("is-dragging");
+        if (titleBar.hasPointerCapture?.(event.pointerId)) {
+          try {
+            titleBar.releasePointerCapture(event.pointerId);
+          } catch {}
+        }
+      };
+      titleBar.addEventListener("pointermove", handleMove);
+      titleBar.addEventListener("pointerup", handleEnd);
+      titleBar.addEventListener("pointercancel", handleEnd);
+    });
+  }
+
+  async loadCachedInfo() {
+    const cacheLoadId = ++this.cacheLoadId;
+    try {
+      const response = await api.fetchApi(
+        "/assets-astral/loras/sources/cached",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ files: [this.lora] }),
+        },
+      );
+      if (!response.ok) return;
+      const payload = await response.json();
+      const result = Array.isArray(payload?.items) ? payload.items[0] : null;
+      if (!result) return;
+      if (cacheLoadId !== this.cacheLoadId || this.fetching || this.info) return;
+      this.info = normalizeLoraInfo(result, this.lora);
+      if (!this.info) return;
+      loraInfoCache.set(this.lora, this.info);
+      this.render();
+    } catch (error) {
+      console.warn(
+        "[Astral Asset Management] Unable to load cached LoRA model details.",
+        error,
+      );
+    }
   }
 
   createRow(label, value) {
@@ -617,6 +736,7 @@ class AstralLoraInfoDialog {
 
   async fetchInfo() {
     if (this.fetching) return;
+    this.cacheLoadId += 1;
     this.fetching = true;
     this.error = "";
     this.notice = "Fetching model details from Civitai, Hugging Face, and ModelScope...";
@@ -642,7 +762,10 @@ class AstralLoraInfoDialog {
         throw new Error(payload?.error || `Request failed (HTTP ${response.status})`);
       }
 
-      this.info = payload;
+      this.info = normalizeLoraInfo(payload, this.lora);
+      if (!this.info) {
+        throw new Error("The node backend returned empty LoRA data");
+      }
       const sources = payload?.sources || {};
       const failures = Object.entries(sources)
         .filter(([, source]) => !source?.ok)
@@ -656,6 +779,7 @@ class AstralLoraInfoDialog {
       this.notice = failures.length
         ? `Details fetched; ${failures.join(", ")} did not succeed, and results from the other sources were kept. ${this.applyToWidget()}`
         : `Details fetched successfully. ${this.applyToWidget()}`;
+      loraInfoCache.set(this.lora, this.info);
     } catch (error) {
       this.error = String(error?.message || error || "Unknown error");
       this.notice = "";
