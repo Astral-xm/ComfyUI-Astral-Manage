@@ -17,7 +17,7 @@ import {
   toggleLanguage,
 } from "./prompt_processor_i18n.js?v=20261209-native";
 import { nextPromptProcessorSize } from "./prompt_processor_size.js?v=20261204-reorg";
-import { applyPromptProcessorPassThrough } from "./prompt_processor_passthrough.js?v=20261205-bypass";
+import { applyPromptProcessorPassThrough } from "./prompt_processor_passthrough.js?v=20261218-upstream-relay";
 
 const NODE_TYPE = "Prompt Processor";
 const STYLE_URL =
@@ -2060,7 +2060,7 @@ function installPromptProcessorPassThrough() {
   app.graphToPrompt = async function astralGraphToPromptWithPassThrough(...args) {
     const result = await original(...args);
     try {
-      applyPromptProcessorPassThrough(result?.workflow, result?.output);
+      applyPromptProcessorPassThrough(result?.workflow, result?.output, app?.graph);
     } catch (error) {
       console.warn(
         "[Astral]Failed to pass the user prompt through a skipped Prompt Processor",

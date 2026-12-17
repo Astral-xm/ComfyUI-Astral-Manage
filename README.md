@@ -229,7 +229,7 @@ Hugging Face 与魔搭的改名识别按以下顺序进行：
 3. 对话区“发送”会把本节点及其上游节点排队执行一次，回复到达后自动刷新消息列表。
 4. API 模式使用当前启用组的基础地址、密钥和模型；本地模式使用节点内选择的 GGUF 与上述参数，参数覆盖仅作用于本次运行，不会写入磁盘配置。
 5. 新拖入的节点使用推荐默认参数且 API 为空；复制节点或整个工作流会把已填写的 API / LLM 配置一并复制过去。
-6. 节点被忽略（Bypass）或屏蔽（Mute）时，`prompt` 输出会把已连接的 `user_prompt` 直接传给下游，下游仍能拿到用户提示词；未连接 `user_prompt` 时不替换。
+6. 节点被忽略（Bypass）或屏蔽（Mute）时，`prompt` 输出会把已连接的 `user_prompt` 直接传给下游，下游仍能拿到用户提示词；经 `SetGroup` / `GetGroup` 或 `Reroute` 转接的下游同样生效；`user_prompt` 上游来源节点本身被忽略时也会按 ComfyUI 忽略规则继续向上解析；未连接 `user_prompt` 时不替换。
 
 ## Prompt Skill Loader
 
