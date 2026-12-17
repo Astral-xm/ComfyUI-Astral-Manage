@@ -22,6 +22,7 @@ ComfyUI 自定义节点与资产管理合集，包含 `Multi-LoRA Loader`、`Str
 | `Prompt Processor` | `⭐ Astral/LLM` | 节点内配置 API / 本地 GGUF 的可折叠提示词对话节点 |
 | `Prompt Skill Loader` | `⭐ Astral/LLM` | 从节点包或本机文件加载 Skill，供 `Prompt Processor` 使用 |
 | 直角曲线 | ComfyUI 设置 → 连线渲染模式 | 正交走线、圆角拐弯、平行线自动分道 |
+| 边界框编辑器 | 官方“创建边界框”节点 | 在经典画布中预览、拖画边界框，或打开大窗口编辑类型、文字、字体预设与调色板 |
 | `Asset Manager` | 侧边栏“资产管理”图标 | 提示词、媒体与 LoRA 的统一管理 |
 | `Load Image & Edit` | `⭐ Astral/Image` | 图片加载、裁剪、旋转、缩放与遮罩编辑（并入自 ComfyUI-Astral-Image） |
 | `Resolution Select Latent` | `⭐ Astral/Image` | 按宽高比/百万像素计算尺寸并创建空 Latent（并入自 ComfyUI-Astral-Image） |
@@ -416,6 +417,16 @@ API Key 只会以掩码形式回传到浏览器，不会在页面中回显明文
 - 箭头、中心点和连线点击检测会跟随新路径。
 
 如果安装了 Mk-tools 画布工具并启用了“悬停显示连线”等自定义连线样式，直角曲线模式会在绘制时临时让 Mk-tools 使用核心连线渲染，绘制结束后立即恢复原设置。
+
+## 经典画布：创建边界框编辑器
+
+ComfyUI 官方 `CreateBoundingBoxes`（创建边界框）节点的编辑器只在 Nodes 2.0 画布中提供，经典画布上只显示一行 `Bounding Boxes: 仅限 Node 2.0`。本包在经典画布下接管这个节点：
+
+- 节点里的那一行会变成边界框预览；接了背景图会直接显示在预览里，并按背景图尺寸（16 的倍数）同步节点宽高与已有框。
+- 在预览上按住拖动可画新框，拖动框可移动，拖四角可改大小，选中后可点红色 × 或按 Delete 删除；点击预览下方那行文字打开大窗口。
+- 大窗口里可设置每个框的类型（物体 / 文字）、文本、描述、字体预设和最多 5 个调色板颜色，可调整叠放顺序、全部清除，并可开关网格吸附。
+- 结果写回官方节点的 `editor_state`，格式与 Nodes 2.0 编辑器完全一致；`bboxes` 上游输入、`last_incoming` 同步和背景尺寸联动与官方行为一致。
+- 切回 Nodes 2.0 画布时仍由官方编辑器接管，两套编辑器的数据互通。
 
 ## HTTP 接口
 
