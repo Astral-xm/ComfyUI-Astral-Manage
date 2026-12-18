@@ -38,6 +38,19 @@
   max-width: 500px;
 }
 
+.astral-am-dialog.is-in-modal {
+  position: absolute;
+  width: min(440px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+}
+
+.astral-am-dialog.is-shortcut.is-in-modal {
+  width: min(500px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
+}
+
 .astral-am-dialog-heading {
   display: flex;
   align-items: center;

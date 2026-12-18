@@ -910,6 +910,8 @@ export const EN_TO_ZH = Object.freeze({
   "Scan ended, but the backend returned no result.": "扫描结束，但后端没有返回结果。",
   "Messages come from the linked user prompt input.": "消息来自已连接的用户提示词输入。",
   "Move selected assets to the Windows Recycle Bin.": "将选中素材移到 Windows 回收站",
+  "Move this asset to the Windows Recycle Bin.": "将当前素材移至 Windows 回收站",
+  "Rename this asset file.": "重命名当前素材文件",
   "No reliable trigger words found (node unchanged)": "未找到可靠触发词（未修改节点）",
   "Rename one selected image, video, or audio file.": "重命名一个选中的图片、视频或音频",
   "The image upload API did not return a file name.": "图片上传接口没有返回文件名。",
@@ -1147,6 +1149,9 @@ export const EN_TO_ZH = Object.freeze({
 });
 
 export const DYNAMIC_EN_TO_ZH = Object.freeze([
+  [new RegExp("^Rename in progress\\.\\.\\.$"), "正在重命名..."],
+  [new RegExp("^Rename complete, processed (\\d+) assets\\.$"), "重命名完成，共处理 $1 个素材。"],
+  [new RegExp("^Move \"(.+?)\" to the Windows Recycle Bin\\?\\n\\nThis removes the file from input/output after confirmation\\.$"), "将“$1”移至 Windows 回收站？\n\n确认后会从 input/output 中移除该文件。"],
   [new RegExp("^Found (\\d+) main models and (\\d+) vision projection models\\. Image and video frame extraction require mmproj; audio input is supported only by Gemma4\\.$"), "已发现 $1 个主模型 / $2 个视觉投影模型。图片和视频抽帧需要 mmproj；音频仅支持 Gemma4。"],
   [new RegExp("^Move\\ the\\ (.+?)\\ checked\\ tags\\ to\\ a\\ category\\ or\\ subcategory\\.\\ Tags\\ with\\ the\\ same\\ name\\ in\\ the\\ destination\\ category\\ are\\ skipped\\ automatically\\.$"), "将已勾选的 $1 个标签移动到指定分类或二级分类。目标分类中已有同名标签时会自动跳过。"],
   [new RegExp("^Scan complete: (\\d+) reliable matches, (\\d+) unique same-name candidates, (\\d+) multiple same-name matches, (\\d+) hash conflicts, (\\d+) not found\\.$"), "扫描完成：$1 个可靠匹配，$2 个唯一同名候选，$3 个多个同名，$4 个哈希冲突，$5 个未找到。"],

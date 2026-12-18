@@ -75,6 +75,8 @@ function createDialogFrame({
 
 function mountDialog(dialog, defaultResult, resolve, focusTarget) {
   let settled = false;
+  const modalHost = Array.from(document.querySelectorAll("dialog[open]")).pop();
+  if (modalHost) dialog.classList.add("is-in-modal");
   const handleOutsidePointer = (event) => {
     if (dialog.contains(event.target)) return;
     event.preventDefault();
@@ -84,6 +86,7 @@ function mountDialog(dialog, defaultResult, resolve, focusTarget) {
   const handleKeydown = (event) => {
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       finish(defaultResult);
     }
   };
@@ -98,7 +101,7 @@ function mountDialog(dialog, defaultResult, resolve, focusTarget) {
     resolve(result);
   };
 
-  document.body.append(dialog);
+  (modalHost || document.body).append(dialog);
   registerLocalizationRoot(dialog);
   activeDialog = dialog;
   document.addEventListener("pointerdown", handleOutsidePointer, true);

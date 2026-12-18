@@ -11218,11 +11218,12 @@ class MediaViewer {
     this.counter = counter;
     this.items = [];
     this.index = -1;
+    this.operationBusy = false;
   }
 
   async open(asset, context = null) {
     if (context && Array.isArray(context.items)) {
-      this.items = context.items;
+      this.items = context.items.slice();
       const requested = Number.isFinite(context.index)
         ? context.index
         : this.items.indexOf(asset);
@@ -11240,6 +11241,9 @@ class MediaViewer {
     );
     this.preview.replaceChildren(createElement("div", "astral-am-loading", "Loading asset information..."));
     this.sidebar.replaceChildren();
+    this.actionStatus = null;
+    this.renameButton = null;
+    this.deleteButton = null;
     if (!this.dialog.open) this.dialog.showModal();
     this.dragController.clamp();
     const token = (this.requestToken || 0) + 1;
@@ -11263,6 +11267,7 @@ class MediaViewer {
   }
 
   step(delta) {
+    if (this.operationBusy) return;
     const next = this.index + delta;
     if (next < 0 || next >= this.items.length) return;
     void this.open(this.items[next], { items: this.items, index: next });
@@ -11273,8 +11278,9 @@ class MediaViewer {
     const current = this.index;
     this.nav.hidden = total <= 1 || current < 0;
     this.counter.textContent = total && current >= 0 ? `${current + 1} / ${total}` : "";
-    this.previousButton.disabled = current <= 0;
-    this.nextButton.disabled = current < 0 || current >= total - 1;
+    this.previousButton.disabled = this.operationBusy || current <= 0;
+    this.nextButton.disabled =
+      this.operationBusy || current < 0 || current >= total - 1;
   }
 
   render() {
@@ -11423,14 +11429,179 @@ class MediaViewer {
     insertNode.type = "button";
     insertNode.addEventListener("click", () => this.insertLoader(asset));
 
+    const renameAsset = createElement("button", "astral-am-button", "Rename");
+    renameAsset.type = "button";
+    renameAsset.title = "Rename this asset file.";
+    renameAsset.disabled = this.operationBusy;
+    renameAsset.addEventListener("click", () => void this.renameAsset(asset));
+
+    const deleteAsset = createElement("button", "astral-am-button is-danger", "Delete");
+    deleteAsset.type = "button";
+    deleteAsset.title = "Move this asset to the Windows Recycle Bin.";
+    deleteAsset.disabled = this.operationBusy;
+    deleteAsset.addEventListener("click", () => void this.deleteAsset(asset));
+
     actions.append(copyPath);
     if (asset.kind === "image" || asset.kind === "video") {
       actions.append(copyMedia);
     }
-    actions.append(loadWorkflow, insertNode);
+    actions.append(loadWorkflow, insertNode, renameAsset, deleteAsset);
     const actionStatus = createElement("div", "astral-am-action-status");
     this.actionStatus = actionStatus;
+    this.renameButton = renameAsset;
+    this.deleteButton = deleteAsset;
     this.sidebar.replaceChildren(info, promptSection, metadata, actions, actionStatus);
+  }
+
+  setOperationBusy(busy) {
+    this.operationBusy = Boolean(busy);
+    if (this.renameButton) this.renameButton.disabled = this.operationBusy;
+    if (this.deleteButton) this.deleteButton.disabled = this.operationBusy;
+    this.updateNavigation();
+  }
+
+  async reloadAssetBrowser(browser) {
+    if (!browser) return;
+    try {
+      await browser.reloadPreservingLoadedCount(browser.items.length, true);
+    } catch {
+      // The viewer operation already succeeded; reload errors are shown by the browser.
+    }
+  }
+
+  async renameAsset(asset) {
+    if (this.operationBusy) return;
+    const oldKey = assetSelectionKey(asset);
+    const newName = await showAstralPrompt({
+      title: "Rename Asset",
+      message: `Enter a new file name for "${asset.name}". If you omit the extension, the original extension will be kept.`,
+      label: "New file name",
+      initialValue: asset.name,
+      confirmLabel: "Rename",
+    });
+    if (newName === null || !newName.trim() || newName.trim() === asset.name) return;
+    this.setOperationBusy(true);
+    this.setActionStatus("Rename in progress...", "loading");
+    try {
+      const result = await fetchJson("/assets-astral/assets/rename", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "single",
+          items: assetSelectionPayload([asset]),
+          newName: newName.trim(),
+        }),
+      });
+      const renamed = result?.items?.[0];
+      if (!renamed?.path) throw new Error("Rename response did not include the new path");
+      const updatedAsset = {
+        ...asset,
+        root: renamed.root || asset.root,
+        path: renamed.path,
+        name: renamed.name || renamed.path.split("/").pop() || asset.name,
+        absolutePath: renamed.absolutePath || asset.absolutePath,
+      };
+      const newKey = assetSelectionKey(updatedAsset);
+      const browser = this.managerRoot?.assetBrowser;
+      browser?.selected?.delete(oldKey);
+      const isCurrent = assetSelectionKey(this.asset || asset) === oldKey;
+      if (isCurrent) {
+        this.items = this.items.map((item) =>
+          assetSelectionKey(item) === oldKey ? updatedAsset : item,
+        );
+      }
+      await this.reloadAssetBrowser(browser);
+      browser?.setStatus("Rename complete, processed 1 assets.", "success");
+      if (
+        isCurrent &&
+        this.dialog.open &&
+        assetSelectionKey(this.asset || asset) === oldKey
+      ) {
+        const nextIndex = this.items.findIndex(
+          (item) => assetSelectionKey(item) === newKey,
+        );
+        await this.open(updatedAsset, {
+          items: this.items,
+          index: nextIndex >= 0 ? nextIndex : this.index,
+        });
+        this.setActionStatus("Rename complete, processed 1 assets.", "success");
+      }
+    } catch (error) {
+      const message = `Rename failed: ${error.message || error}`;
+      this.setActionStatus(message, "error");
+      this.managerRoot?.assetBrowser?.setStatus(message, "error");
+    } finally {
+      this.setOperationBusy(false);
+    }
+  }
+
+  async deleteAsset(asset) {
+    if (this.operationBusy) return;
+    const key = assetSelectionKey(asset);
+    const confirmed = await showAstralConfirm({
+      title: "Move to Recycle Bin",
+      message:
+        `Move "${asset.name}" to the Windows Recycle Bin?\n\n` +
+        "This removes the file from input/output after confirmation.",
+      confirmLabel: "Move to Recycle Bin",
+    });
+    if (!confirmed) return;
+    this.setOperationBusy(true);
+    this.setActionStatus(`Moving "${asset.name}" to the Recycle Bin...`, "loading");
+    try {
+      const result = await fetchJson("/assets-astral/assets/recycle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: assetSelectionPayload([asset]),
+          confirm: true,
+        }),
+      });
+      const removedIndex = this.items.findIndex(
+        (item) => assetSelectionKey(item) === key,
+      );
+      const baseIndex = removedIndex >= 0 ? removedIndex : this.index;
+      const remaining = this.items.filter(
+        (item) => assetSelectionKey(item) !== key,
+      );
+      const isCurrent = assetSelectionKey(this.asset || asset) === key;
+      const browser = this.managerRoot?.assetBrowser;
+      browser?.selected?.delete(key);
+      await this.reloadAssetBrowser(browser);
+      browser?.setStatus(
+        "Deletion complete, moved 1 assets to the Windows Recycle Bin.",
+        "success",
+      );
+      if (
+        !isCurrent ||
+        !this.dialog.open ||
+        assetSelectionKey(this.asset || asset) !== key
+      ) {
+        return;
+      }
+      if (!remaining.length) {
+        this.items = [];
+        this.index = -1;
+        this.updateNavigation();
+        this.dialog.close();
+        return;
+      }
+      const nextIndex = Math.min(Math.max(baseIndex, 0), remaining.length - 1);
+      await this.open(remaining[nextIndex], {
+        items: remaining,
+        index: nextIndex,
+      });
+      this.setActionStatus(
+        `Deletion complete, moved ${Number(result?.count) || 1} assets to the Windows Recycle Bin.`,
+        "success",
+      );
+    } catch (error) {
+      const message = `Delete failed: ${error.message || error}`;
+      this.setActionStatus(message, "error");
+      this.managerRoot?.assetBrowser?.setStatus(message, "error");
+    } finally {
+      this.setOperationBusy(false);
+    }
   }
 
   createDefinition(label, value) {

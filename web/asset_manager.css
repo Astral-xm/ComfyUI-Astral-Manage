@@ -15,6 +15,15 @@
   display: none;
 }
 
+[data-testid="astral-asset-manager-tab-button"] .side-bar-button-icon.pi {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+  line-height: 1;
+}
+
 .astral-am-sidebar-panel {
   display: flex;
   flex-direction: column;
