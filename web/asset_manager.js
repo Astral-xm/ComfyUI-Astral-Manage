@@ -5348,7 +5348,7 @@ class PromptBrowser {
     try {
       await this.refreshConversationSummaries();
       if (!this.conversations.length) {
-        await this.createConversation(false);
+        await this.createConversation(true);
       } else {
         const activeId = this.activeConversation?.id;
         const target = this.conversations.find((item) => item.id === activeId) ||
