@@ -960,6 +960,7 @@ class LocalLlamaManager:
     return Llama
 
   def reset(self) -> None:
+    self.abort_current()
     with self._lock:
       llama = self._llama
       self._llama = None
