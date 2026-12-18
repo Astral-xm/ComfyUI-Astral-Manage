@@ -1744,6 +1744,11 @@ button.astral-am-workspace-item:hover {
   color: #e8eef5;
   font: 13px/1.5 Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
   box-shadow: 0 28px 90px rgba(0, 0, 0, 0.72);
+  will-change: transform;
+}
+
+.astral-am-viewer.is-dragging {
+  user-select: none;
 }
 
 .astral-am-viewer::backdrop {
@@ -1765,6 +1770,12 @@ button.astral-am-workspace-item:hover {
   padding: 12px 15px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.11);
   background: #1b2027;
+  cursor: grab;
+  touch-action: none;
+}
+
+.astral-am-viewer.is-dragging .astral-am-viewer-header {
+  cursor: grabbing;
 }
 
 .astral-am-viewer-title {
@@ -4520,6 +4531,11 @@ button.astral-am-workspace-item:hover {
   border-radius: 12px;
   background: #151a20;
   color: #dfe7f1;
+  will-change: transform;
+}
+
+.astral-am-lora-detail.is-dragging {
+  user-select: none;
 }
 
 .astral-am-lora-detail::backdrop {
@@ -4540,6 +4556,12 @@ button.astral-am-workspace-item:hover {
   padding: 10px 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   background: #1b2027;
+  cursor: grab;
+  touch-action: none;
+}
+
+.astral-am-lora-detail.is-dragging .astral-am-lora-detail-header {
+  cursor: grabbing;
 }
 
 .astral-am-lora-detail-title {

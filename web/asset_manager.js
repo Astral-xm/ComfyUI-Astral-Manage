@@ -409,6 +409,113 @@ function setChildren(element, ...children) {
   return element;
 }
 
+function installDialogDrag(dialog, handle) {
+  const offset = { x: 0, y: 0 };
+  let drag = null;
+
+  const applyOffset = () => {
+    dialog.style.transform = `translate3d(${offset.x}px, ${offset.y}px, 0)`;
+  };
+
+  const clampToViewport = () => {
+    if (!dialog.open) return;
+    const rect = dialog.getBoundingClientRect();
+    const maxLeft = Math.max(
+      WINDOW_VIEWPORT_MARGIN,
+      window.innerWidth - rect.width - WINDOW_VIEWPORT_MARGIN,
+    );
+    const maxTop = Math.max(
+      WINDOW_VIEWPORT_MARGIN,
+      window.innerHeight - rect.height - WINDOW_VIEWPORT_MARGIN,
+    );
+    const nextLeft = Math.min(
+      maxLeft,
+      Math.max(WINDOW_VIEWPORT_MARGIN, rect.left),
+    );
+    const nextTop = Math.min(maxTop, Math.max(WINDOW_VIEWPORT_MARGIN, rect.top));
+    if (nextLeft === rect.left && nextTop === rect.top) return;
+    offset.x += nextLeft - rect.left;
+    offset.y += nextTop - rect.top;
+    applyOffset();
+  };
+
+  const endDrag = (event) => {
+    if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+    const active = drag;
+    drag = null;
+    dialog.classList.remove("is-dragging");
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", endDrag);
+    window.removeEventListener("pointercancel", endDrag);
+    if (handle.hasPointerCapture?.(active.pointerId)) {
+      handle.releasePointerCapture(active.pointerId);
+    }
+    clampToViewport();
+  };
+
+  const onPointerMove = (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const maxLeft = Math.max(
+      WINDOW_VIEWPORT_MARGIN,
+      window.innerWidth - drag.width - WINDOW_VIEWPORT_MARGIN,
+    );
+    const maxTop = Math.max(
+      WINDOW_VIEWPORT_MARGIN,
+      window.innerHeight - drag.height - WINDOW_VIEWPORT_MARGIN,
+    );
+    const nextLeft = Math.min(
+      maxLeft,
+      Math.max(
+        WINDOW_VIEWPORT_MARGIN,
+        drag.startLeft + event.clientX - drag.startX,
+      ),
+    );
+    const nextTop = Math.min(
+      maxTop,
+      Math.max(
+        WINDOW_VIEWPORT_MARGIN,
+        drag.startTop + event.clientY - drag.startY,
+      ),
+    );
+    offset.x = nextLeft - drag.baseLeft;
+    offset.y = nextTop - drag.baseTop;
+    applyOffset();
+    event.preventDefault();
+  };
+
+  handle.addEventListener("pointerdown", (event) => {
+    const interactive = event.target?.closest?.(
+      "a, button, input, select, textarea, summary, [role='button'], [contenteditable='true']",
+    );
+    if (event.button !== 0 || interactive || drag || !dialog.open) return;
+    const rect = dialog.getBoundingClientRect();
+    drag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startLeft: rect.left,
+      startTop: rect.top,
+      baseLeft: rect.left - offset.x,
+      baseTop: rect.top - offset.y,
+      width: rect.width,
+      height: rect.height,
+    };
+    dialog.classList.add("is-dragging");
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is optional; window-level pointermove still works.
+    }
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+    event.preventDefault();
+  });
+  dialog.addEventListener("close", () => endDrag());
+  window.addEventListener("resize", clampToViewport);
+  return { clamp: clampToViewport };
+}
+
 function ensureStyles() {
   if (document.querySelector('link[data-assets-astral-manager="true"]')) return;
   const link = document.createElement("link");
@@ -8870,6 +8977,7 @@ class LoraDetailDialog {
     close.title = "Close preview";
     close.addEventListener("click", () => dialog.close());
     header.append(title, close);
+    this.dragController = installDialogDrag(dialog, header);
     const body = createElement("div", "astral-am-lora-detail-body");
     const preview = createElement("div", "astral-am-lora-detail-preview");
     const side = createElement("aside", "astral-am-lora-detail-side");
@@ -8890,6 +8998,7 @@ class LoraDetailDialog {
   open(item) {
     this.item = item;
     if (!this.dialog.open) this.dialog.showModal();
+    this.dragController.clamp();
     this.render();
   }
 
@@ -11074,6 +11183,7 @@ class MediaViewer {
     close.title = "Close preview";
     close.addEventListener("click", () => dialog.close());
     header.append(title, nav, close);
+    this.dragController = installDialogDrag(dialog, header);
 
     const body = createElement("div", "astral-am-viewer-body");
     const preview = createElement("div", "astral-am-viewer-preview");
@@ -11131,6 +11241,7 @@ class MediaViewer {
     this.preview.replaceChildren(createElement("div", "astral-am-loading", "Loading asset information..."));
     this.sidebar.replaceChildren();
     if (!this.dialog.open) this.dialog.showModal();
+    this.dragController.clamp();
     const token = (this.requestToken || 0) + 1;
     this.requestToken = token;
     try {
