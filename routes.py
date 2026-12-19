@@ -60,6 +60,7 @@ from .model_library import (
   ModelPathError,
   RecycleBinError,
   configured_model_categories,
+  create_chenyu_model_link,
   list_model_directories,
   list_model_files,
   list_model_tree,
@@ -69,6 +70,7 @@ from .model_library import (
   normalize_relative_path,
   recycle_bin_paths,
   recycle_model_files,
+  resolve_chenyu_missing_model_files,
   resolve_missing_model_files,
   resolve_model_path,
 )
@@ -141,7 +143,7 @@ async def _resolve_lora_sources_cached(
   full_path: str,
   *,
   refresh: bool,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], bool]:
   if not refresh:
     cached = await asyncio.to_thread(
       load_lora_source_cache,
@@ -149,19 +151,20 @@ async def _resolve_lora_sources_cached(
       full_path,
     )
     if cached:
-      return cached
+      return cached, True
   result = await resolve_lora_sources(
     file,
     full_path,
     refresh=refresh,
   )
   try:
-    return await asyncio.to_thread(
+    persisted = await asyncio.to_thread(
       persist_lora_source_result,
       file,
       full_path,
       result,
     )
+    return persisted, False
   except Exception as error:
     print(
       "[ComfyUI-Astral-Manage] Unable to persist LoRA source cache for "
@@ -170,7 +173,7 @@ async def _resolve_lora_sources_cached(
     result["cacheWarning"] = (
       "Query succeeded, but the local cache file could not be written"
     )
-    return result
+    return result, False
 
 
 @ROUTES.get("/assets-astral/loras/info")
@@ -209,7 +212,7 @@ async def get_lora_info(request: web.Request) -> web.Response:
   refresh = bool(refresh_value) and refresh_value not in {"0", "false", "no"}
 
   try:
-    result = await _resolve_lora_sources_cached(
+    result, from_cache = await _resolve_lora_sources_cached(
       normalized_file,
       file_path,
       refresh=refresh,
@@ -242,6 +245,7 @@ async def get_lora_info(request: web.Request) -> web.Response:
     "cachedAt": result.get("cachedAt"),
     "cache": result.get("cache"),
     "cacheWarning": result.get("cacheWarning"),
+    "fromCache": from_cache,
   }
   return web.json_response(info, headers=NO_STORE_HEADERS)
 
@@ -559,11 +563,14 @@ async def get_lora_sources(request: web.Request) -> web.Response:
       return {"file": file, "error": "The local LoRA file does not exist or cannot be accessed"}
     async with semaphore:
       try:
-        return await _resolve_lora_sources_cached(
+        resolved, from_cache = await _resolve_lora_sources_cached(
           normalized_file,
           full_path,
           refresh=refresh,
         )
+        if isinstance(resolved, dict):
+          resolved["fromCache"] = from_cache
+        return resolved
       except Exception as error:
         print(f"[ComfyUI-Astral-Manage] Source lookup failed for {file}: {error}")
         return {"file": file, "error": "Internal error while querying LoRA sources"}
@@ -2162,12 +2169,70 @@ async def post_model_missing_resolve(request: web.Request) -> web.Response:
   except (
     ModelPathError,
     FileNotFoundError,
+    FileExistsError,
     PermissionError,
     ValueError,
   ) as error:
     return _model_error(error)
   except Exception as error:
     print(f"[ComfyUI-Astral-Manage] Unable to resolve missing models: {error}")
+    return _model_error(error)
+  return web.json_response(result, headers=NO_STORE_HEADERS)
+
+
+@ROUTES.post("/assets-astral/models/missing/chenyu/resolve")
+async def post_model_missing_chenyu_resolve(
+  request: web.Request,
+) -> web.Response:
+  try:
+    payload = await _json_body(request)
+    items = payload.get("items")
+    result = await asyncio.to_thread(
+      resolve_chenyu_missing_model_files,
+      _model_categories(),
+      items,
+    )
+  except (
+    ModelPathError,
+    FileNotFoundError,
+    FileExistsError,
+    PermissionError,
+    ValueError,
+  ) as error:
+    return _model_error(error)
+  except Exception as error:
+    print(
+      "[ComfyUI-Astral-Manage] Unable to resolve Chenyu missing models: "
+      f"{error}"
+    )
+    return _model_error(error)
+  return web.json_response(result, headers=NO_STORE_HEADERS)
+
+
+@ROUTES.post("/assets-astral/models/missing/chenyu/link")
+async def post_model_missing_chenyu_link(
+  request: web.Request,
+) -> web.Response:
+  try:
+    payload = await _json_body(request)
+    result = await asyncio.to_thread(
+      create_chenyu_model_link,
+      _model_categories(),
+      payload,
+    )
+  except (
+    ModelPathError,
+    FileNotFoundError,
+    FileExistsError,
+    PermissionError,
+    ValueError,
+  ) as error:
+    return _model_error(error)
+  except Exception as error:
+    print(
+      "[ComfyUI-Astral-Manage] Unable to create Chenyu model link: "
+      f"{error}"
+    )
     return _model_error(error)
   return web.json_response(result, headers=NO_STORE_HEADERS)
 

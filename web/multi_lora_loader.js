@@ -306,7 +306,7 @@ class AstralLoraInfoDialog {
     });
     this.setupDragging();
     this.render();
-    if (!this.info) void this.loadCachedInfo();
+    void this.loadCachedInfo();
   }
 
   getTitle() {
@@ -409,7 +409,7 @@ class AstralLoraInfoDialog {
       const payload = await response.json();
       const result = Array.isArray(payload?.items) ? payload.items[0] : null;
       if (!result) return;
-      if (cacheLoadId !== this.cacheLoadId || this.fetching || this.info) return;
+      if (cacheLoadId !== this.cacheLoadId || this.fetching) return;
       this.info = normalizeLoraInfo(result, this.lora);
       if (!this.info) return;
       loraInfoCache.set(this.lora, this.info);
@@ -562,18 +562,44 @@ class AstralLoraInfoDialog {
     wrapper.append(sourceWrap);
 
     if (withFetchButton) {
+      const actions = document.createElement("div");
+      actions.className = "astral-info-fetch-actions";
       const button = document.createElement("button");
       button.type = "button";
       button.className = "astral-info-fetch-button";
       button.disabled = this.fetching;
-      button.textContent = this.fetching ? "Fetching..." : "Fetch model details";
-      button.title = "Fetch model details from Civitai, Hugging Face, and ModelScope at once";
+      button.textContent = this.fetching
+        ? "Fetching..."
+        : this.info
+          ? "Use cached details"
+          : "Fetch model details";
+      button.title = this.info
+        ? "Read the shared local cache without querying the network."
+        : "Fetch model details from Civitai, Hugging Face, and ModelScope at once";
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        void this.fetchInfo();
+        void this.fetchInfo({ refresh: false });
       });
-      wrapper.append(button);
+      actions.append(button);
+      if (this.info) {
+        const refreshButton = document.createElement("button");
+        refreshButton.type = "button";
+        refreshButton.className = "astral-info-fetch-button is-secondary";
+        refreshButton.disabled = this.fetching;
+        refreshButton.textContent = this.fetching
+          ? "Refreshing..."
+          : "Refresh details";
+        refreshButton.title =
+          "Query Civitai, Hugging Face, and ModelScope again and overwrite the shared cache.";
+        refreshButton.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void this.fetchInfo({ refresh: true });
+        });
+        actions.append(refreshButton);
+      }
+      wrapper.append(actions);
     }
     return wrapper;
   }
@@ -734,19 +760,21 @@ class AstralLoraInfoDialog {
     return notes.join(" ");
   }
 
-  async fetchInfo() {
+  async fetchInfo({ refresh = false } = {}) {
     if (this.fetching) return;
     this.cacheLoadId += 1;
     this.fetching = true;
     this.error = "";
-    this.notice = "Fetching model details from Civitai, Hugging Face, and ModelScope...";
+    this.notice = refresh
+      ? "Refreshing model details from Civitai, Hugging Face, and ModelScope..."
+      : "Reading shared model details from the local cache...";
     this.noticeKind = "info";
     this.render();
 
     try {
       const requestUrl =
         `/assets-astral/loras/info?file=${encodeURIComponent(this.lora)}` +
-        `&refresh=${Date.now()}`;
+        (refresh ? "&refresh=1" : "");
       const response = await api.fetchApi(requestUrl, {
         cache: "no-store",
         headers: { "Cache-Control": "no-cache" },
@@ -767,7 +795,10 @@ class AstralLoraInfoDialog {
         throw new Error("The node backend returned empty LoRA data");
       }
       const sources = payload?.sources || {};
-      const failures = Object.entries(sources)
+      const attemptSources =
+        (!payload?.fromCache && payload?.lastRefreshAttempt?.sources) ||
+        sources;
+      const failures = Object.entries(attemptSources)
         .filter(([, source]) => !source?.ok)
         .map(([name]) => {
           if (name === "civitai") return "Civitai";
@@ -775,10 +806,15 @@ class AstralLoraInfoDialog {
           if (name === "modelscope") return "ModelScope";
           return name;
         });
-      this.noticeKind = failures.length ? "warning" : "success";
-      this.notice = failures.length
-        ? `Details fetched; ${failures.join(", ")} did not succeed, and results from the other sources were kept. ${this.applyToWidget()}`
-        : `Details fetched successfully. ${this.applyToWidget()}`;
+      if (payload?.fromCache) {
+        this.noticeKind = "success";
+        this.notice = `Loaded shared cached model details. ${this.applyToWidget()}`;
+      } else {
+        this.noticeKind = failures.length ? "warning" : "success";
+        this.notice = failures.length
+          ? `Details fetched; ${failures.join(", ")} did not succeed, and results from the other sources were kept. ${this.applyToWidget()}`
+          : `Details fetched successfully. ${this.applyToWidget()}`;
+      }
       loraInfoCache.set(this.lora, this.info);
     } catch (error) {
       this.error = String(error?.message || error || "Unknown error");

@@ -100,6 +100,14 @@ body.rgthree-dialog-open:has(> .astral-lora-info-dialog)
   gap: 12px;
 }
 
+.astral-info-fetch-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+
 .astral-info-source-body {
   display: flex;
   flex: 1 1 auto;
@@ -177,6 +185,15 @@ body.rgthree-dialog-open:has(> .astral-lora-info-dialog)
 .astral-info-fetch-button:disabled {
   opacity: 0.58;
   cursor: wait;
+}
+
+.astral-info-fetch-button.is-secondary {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.astral-info-fetch-button.is-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .astral-info-strength {

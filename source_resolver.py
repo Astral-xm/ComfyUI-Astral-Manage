@@ -1181,7 +1181,7 @@ def _enrich_modelscope_source(source: dict[str, Any]) -> None:
   }
 
 
-def _aggregate_model_info(sources: dict[str, Any]) -> dict[str, Any]:
+def aggregate_model_info(sources: dict[str, Any]) -> dict[str, Any]:
   recommendation = None
   recommendation_source = None
   for source_name, label in (
@@ -1375,7 +1375,7 @@ async def resolve_lora_sources(
     asyncio.to_thread(_enrich_huggingface_source, sources["huggingface"]),
     asyncio.to_thread(_enrich_modelscope_source, sources["modelscope"]),
   )
-  model_info = _aggregate_model_info(sources)
+  model_info = aggregate_model_info(sources)
   result = {
     "file": file,
     "sha256": sha_value,

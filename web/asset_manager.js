@@ -27,7 +27,7 @@ import {
 } from "./astral_shortcuts.js";
 
 const STYLE_URL =
-  "/extensions/ComfyUI-Astral-Manage/asset_manager.css?v=20261209-lora-tab";
+  "/extensions/ComfyUI-Astral-Manage/asset_manager.css?v=20261219-sidebar-fill-only";
 const PROMPT_PAGE_SIZE = 60;
 const ASSET_PAGE_SIZE = 60;
 const LORA_PAGE_SIZE = 40;
@@ -10254,6 +10254,10 @@ const MISSING_MODEL_FILE_PATTERN =
   /\.(?:bin|ckpt|gguf|onnx|pkl|pt|pt2|pth|safetensors|sft)$/i;
 const SHA256_VALUE_PATTERN = /^[0-9a-f]{64}$/i;
 const MISSING_MODEL_RESOLVE_CHUNK_SIZE = 250;
+const MULTI_LORA_NODE_TYPES = new Set([
+  "power lora loader (rgthree)",
+  "multi-lora loader",
+]);
 const MISSING_MODEL_STATE_LABELS = {
   match: "Reliable match",
   candidate: "Same-name candidate",
@@ -10274,6 +10278,32 @@ function modelComboValues(widget) {
   const values = widget?.options?.values;
   if (!Array.isArray(values)) return [];
   return values.filter((value) => typeof value === "string");
+}
+
+function isMultiLoraRowWidget(node, widget) {
+  if (String(widget?.type || "").toLocaleLowerCase() !== "custom") {
+    return false;
+  }
+  if (!/^lora_\d+$/.test(String(widget?.name || ""))) return false;
+  return [node?.type, node?.comfyClass].some((value) =>
+    MULTI_LORA_NODE_TYPES.has(
+      String(value || "").trim().toLocaleLowerCase(),
+    ),
+  );
+}
+
+function missingModelReferenceOptions(reference) {
+  if (
+    reference?.multiLora ||
+    isMultiLoraRowWidget(reference?.node, reference?.widget)
+  ) {
+    return Array.isArray(reference?.modelOptions)
+      ? reference.modelOptions.filter(
+          (value) => typeof value === "string",
+        )
+      : [];
+  }
+  return modelComboValues(reference?.widget);
 }
 
 function similarModelPath(left, right) {
@@ -10471,27 +10501,76 @@ function isModelComboWidget(widget) {
   );
 }
 
-function modelOptionForCandidate(widget, candidate) {
-  const options = modelComboValues(widget);
+function modelOptionForCandidate(reference, candidate, mapping = {}) {
+  const options = missingModelReferenceOptions(reference);
   for (const value of [candidate?.relativePath, candidate?.nativePath]) {
     const target = options.find((option) => similarModelPath(option, value));
     if (target) return target;
   }
+  if (!mapping?.allowBasenameFallback) return "";
+  // A basename is not an identity: model folders often contain another file
+  // with the same name. Only use this fallback after the dropdown was
+  // refreshed, and only when the resolved file is nested while the loader
+  // exposes a single bare filename with no folder prefix.
+  const candidateRelative = normalizedModelValue(
+    candidate?.nativePath || candidate?.relativePath,
+  );
+  if (!candidateRelative || !candidateRelative.includes("/")) return "";
+  const candidateName = normalizedModelValue(modelValueName(candidateRelative));
+  const matches = options.filter((option) => {
+    const normalizedOption = normalizedModelValue(option);
+    return (
+      !normalizedOption.includes("/") && normalizedOption === candidateName
+    );
+  });
+  if (matches.length === 1) return matches[0];
   return "";
 }
 
-function modelCandidateTargets(widget, candidates) {
+function modelCandidateTargets(reference, candidates, mapping = {}) {
   const targets = [];
   const seen = new Set();
   for (const candidate of Array.isArray(candidates) ? candidates : []) {
-    const target = modelOptionForCandidate(widget, candidate);
+    const target = modelOptionForCandidate(reference, candidate, mapping);
     if (!target) continue;
-    const key = normalizedModelValue(target);
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (seen.has(target)) continue;
+    seen.add(target);
     targets.push({ candidate, target });
   }
   return targets;
+}
+
+function isChenyuMissingModelEntry(entry) {
+  return entry?.result?.source === "chenyu";
+}
+
+function chenyuPendingCandidates(entry) {
+  if (!isChenyuMissingModelEntry(entry)) return [];
+  return Array.isArray(entry.result?.candidates)
+    ? entry.result.candidates.filter((candidate) => candidate?.needsLink)
+    : [];
+}
+
+function missingModelManualChoices(entry) {
+  const available = Array.isArray(entry.candidateTargets)
+    ? entry.candidateTargets.filter((item) => item?.target)
+    : [];
+  const choices = available.map((item, index) => ({
+    kind: "fill",
+    value: `fill:${index}`,
+    target: item.target,
+    candidate: item.candidate,
+  }));
+  chenyuPendingCandidates(entry).forEach((candidate, index) => {
+    choices.push({
+      kind: "link",
+      value: `link:${index}`,
+      target: "",
+      pendingIndex: index,
+      candidate,
+    });
+  });
+  return choices;
 }
 
 class ModelManagerBrowser {
@@ -10503,18 +10582,48 @@ class ModelManagerBrowser {
     this.missingModelScanToken = 0;
     this.autoFillMissingModels = false;
     this.lorasLoaded = false;
+    this.multiLoraOptions = [];
+    this.multiLoraOptionsLoaded = false;
     this.build();
+  }
+
+  async loadMultiLoraOptions(force = false) {
+    if (this.multiLoraOptionsLoaded && !force) {
+      return this.multiLoraOptions;
+    }
+    const payload = await fetchJson("/object_info/LoraLoader");
+    const spec = payload?.LoraLoader?.input?.required?.lora_name;
+    const values =
+      Array.isArray(spec?.[0]) || spec?.[0] === "COMBO"
+        ? spec[0] === "COMBO"
+          ? spec?.[1]?.options
+          : spec?.[0]
+        : [];
+    if (!Array.isArray(values)) {
+      throw new Error("ComfyUI did not return the LoRA model list.");
+    }
+    this.multiLoraOptions = values.filter(
+      (value) => typeof value === "string",
+    );
+    this.multiLoraOptionsLoaded = true;
+    return this.multiLoraOptions;
   }
 
   build() {
     const section = createElement("section", "astral-am-pane astral-am-models-pane");
-    // The missing-model pane has no tab: the sidebar hover shortcut drives it
-    // and reads its status text. It stays hidden inside the manager.
+    // The visible model pane is the LoRA browser. Missing-model scanning keeps
+    // its status nodes off-screen so the sidebar quick action can run without
+    // opening the manager window.
     this.missingModelPane = this.buildMissingModelPane();
     this.loraPane = createElement("div", "astral-am-model-tool is-active");
     this.loraPane.append(this.loraBrowser.element);
     section.append(this.loraPane, this.missingModelPane);
     this.element = section;
+  }
+
+  showLoraPane() {
+    this.missingModelPane.hidden = true;
+    this.loraPane.hidden = false;
   }
 
   buildMissingModelPane() {
@@ -10532,7 +10641,7 @@ class ModelManagerBrowser {
       "astral-am-check astral-am-missing-autofill",
     );
     autoFill.title =
-      "After scanning, auto-fill models matching by SHA256 or original path, plus unique local same-name matches.";
+      "After scanning, auto-fill standard matches by SHA256, original path, or a unique local name. If standard matching fails, also create safe links for unique or hash-verified Chenyu repository matches.";
     const autoFillCheckbox = createElement("input");
     autoFillCheckbox.type = "checkbox";
     autoFillCheckbox.checked = this.autoFillMissingModels;
@@ -10546,9 +10655,11 @@ class ModelManagerBrowser {
     const note = createElement(
       "p",
       "astral-am-note",
-      "Find stale model dropdown values in the current workflow. When SHA256 is available, match by content only and never replace a different model by name; " +
-        "When Auto-fill after scan is enabled, only models matching by hash, original path, or a unique local name are filled automatically." +
-        "Multiple same-name matches and hash conflicts still require confirmation. Filling only changes the current workflow; it does not copy, move, or delete local model files.",
+      "Find stale model dropdown values in the current workflow. Standard matching runs first. When SHA256 is available, match by content only and never replace a different model by name; " +
+        "when Auto-fill after scan is enabled, only models matching by hash, original path, or a unique local name are filled automatically. " +
+        "If standard matching finds nothing, Chenyu adaptation checks exposed Chenyu links and the underlying Chenyu model library. " +
+        "A repository-only model is linked into the configured model directory only after you click Link & Fill or enable Auto-fill after scan; " +
+        "multiple matches and hash conflicts still require confirmation. Filling only changes the current workflow; it never copies, moves, overwrites, or deletes model files.",
     );
     const status = createElement("div", "astral-am-status");
     const summary = createElement("div", "astral-am-summary");
@@ -10586,23 +10697,17 @@ class ModelManagerBrowser {
       const widgets = Array.isArray(node?.widgets) ? node.widgets : [];
       for (let widgetIndex = 0; widgetIndex < widgets.length; widgetIndex += 1) {
         const widget = widgets[widgetIndex];
-        const value = widget?.value;
-        if (
-          typeof value !== "string" ||
-          !MISSING_MODEL_FILE_PATTERN.test(value) ||
-          !isModelComboWidget(widget) ||
-          seenWidgets.has(widget)
-        ) {
-          continue;
-        }
+        if (seenWidgets.has(widget)) continue;
+        const multiLora = isMultiLoraRowWidget(node, widget);
+        if (!multiLora && !isModelComboWidget(widget)) continue;
+        const value = multiLora ? widget?.value?.lora : widget?.value;
+        if (typeof value !== "string") continue;
+        if (!MISSING_MODEL_FILE_PATTERN.test(value)) continue;
+        const modelOptions = multiLora
+          ? this.multiLoraOptions
+          : modelComboValues(widget);
+        if (modelOptions.includes(value)) continue;
         seenWidgets.add(widget);
-        if (
-          modelComboValues(widget).some((option) =>
-            similarModelPath(option, value),
-          )
-        ) {
-          continue;
-        }
         const hashRecord = workflowHashRecordForModel(node, widget, value);
         const categories = inferMissingModelCategories(node, widget, value);
         const key = `missing:${String(node?.id ?? "")}:${widgetIndex}:${references.length}`;
@@ -10615,6 +10720,9 @@ class ModelManagerBrowser {
           nodeTitle: String(node?.title || node?.type || "Untitled Node"),
           widgetName: String(widget?.name || `Widget ${widgetIndex + 1}`),
           value,
+          multiLora,
+          valuePath: multiLora ? ["value", "lora"] : [],
+          modelOptions: modelOptions.slice(),
           categories,
           sha256: hashRecord?.sha256 || "",
           size: Number(hashRecord?.size) || 0,
@@ -10622,6 +10730,58 @@ class ModelManagerBrowser {
       }
     }
     return references;
+  }
+
+  async refreshStaleStandardModelEntries(entries = []) {
+    const staleEntries = entries.filter(
+      (entry) =>
+        !entry.filledTarget &&
+        ["match", "candidate", "ambiguous"].includes(entry.result?.state) &&
+        Array.isArray(entry.result?.candidates) &&
+        entry.result.candidates.length > 0 &&
+        !(entry.candidateTargets?.length > 0),
+    );
+    const report = {
+      attempted: staleEntries.length,
+      rebound: 0,
+      resolved: 0,
+      error: "",
+    };
+    if (!staleEntries.length) return report;
+
+    this.setMissingModelStatus(
+      `Found ${staleEntries.length} model(s) on disk that are missing from the current browser model lists. Refreshing ComfyUI model dropdowns...`,
+      "loading",
+    );
+    try {
+      await this.refreshMissingModelDropdowns();
+    } catch (error) {
+      report.error = String(error?.message || error);
+      return report;
+    }
+
+    for (const entry of entries) {
+      if (
+        entry.filledTarget ||
+        !["match", "candidate", "ambiguous"].includes(entry.result?.state) ||
+        !Array.isArray(entry.result?.candidates) ||
+        !entry.result.candidates.length
+      ) {
+        continue;
+      }
+      if (!this.bindLiveMissingModelEntry(entry)) continue;
+      report.rebound += 1;
+      entry.candidateTargets = modelCandidateTargets(
+        entry,
+        entry.result.candidates,
+        { allowBasenameFallback: true },
+      );
+      if (!entry.candidateTargets.length) continue;
+      entry.selectedTarget = entry.candidateTargets[0].target;
+      entry.selectedPendingIndex = 0;
+      report.resolved += 1;
+    }
+    return report;
   }
 
   setMissingModelScanControls(active) {
@@ -10645,6 +10805,11 @@ class ModelManagerBrowser {
     this.setMissingModelStatus("Reading model references in the current workflow...", "loading");
 
     try {
+      // Always refresh the LoRA option snapshot when the user starts a scan.
+      // A long-lived ComfyUI tab can otherwise keep a stale list after models
+      // are linked into the model directory.
+      await this.loadMultiLoraOptions(true);
+      if (scanToken !== this.missingModelScanToken) return;
       const references = this.collectMissingModelReferences();
       if (!references.length) {
         this.missingModelResult = {
@@ -10652,6 +10817,7 @@ class ModelManagerBrowser {
           scannedFiles: 0,
           hashedFiles: 0,
           failedHashFiles: 0,
+          chenyuFallback: null,
         };
         this.missingModelScanned = true;
         this.renderMissingModels();
@@ -10725,63 +10891,270 @@ class ModelManagerBrowser {
           rejectedCandidates: [],
         };
         const candidateTargets = modelCandidateTargets(
-          reference.widget,
+          reference,
           result.candidates,
         );
         return {
           ...reference,
           result,
+          standardResult: result,
           candidateTargets,
           selectedTarget: candidateTargets[0]?.target || "",
+          selectedPendingIndex: 0,
           filledTarget: "",
+          chenyuLink: null,
         };
       });
-      this.missingModelResult = {
+      const modelResult = {
         entries,
         scannedFiles,
         hashedFiles,
         failedHashFiles,
+        chenyuFallback: null,
       };
+      this.missingModelResult = modelResult;
       this.missingModelScanned = true;
 
-      const reliable = this.reliableMissingModelEntries().length;
-      const candidates = entries.filter(
-        (entry) => entry.result.state === "candidate",
-      ).length;
-      const ambiguous = entries.filter(
-        (entry) => entry.result.state === "ambiguous",
-      ).length;
-      const conflicts = entries.filter(
-        (entry) => entry.result.state === "conflict",
-      ).length;
-      const missing = entries.filter(
-        (entry) => entry.result.state === "missing",
-      ).length;
-      const autoFillResult = this.missingAutoFillCheckbox.checked
+      // Standard resolution sees the current filesystem, while an already
+      // open workflow keeps the dropdown options captured when its widgets
+      // were created. When the resolver found the file but its value is not
+      // yet in the live node options, refresh ComfyUI once, rebind the live
+      // widgets, and map the candidates again before auto-fill runs.
+      const standardDropdownRefresh =
+        await this.refreshStaleStandardModelEntries(entries);
+      if (scanToken !== this.missingModelScanToken) return;
+      modelResult.standardDropdownRefresh = standardDropdownRefresh;
+
+      // The standard resolver and its safe auto-fill run first. Only entries
+      // that are still unresolved afterwards are offered to Chenyu fallback.
+      const normalAutoFillResult = this.missingAutoFillCheckbox.checked
         ? this.autoFillDeterminedMissingModels(entries)
         : null;
+      const standardCounts = {
+        reliable: this.reliableMissingModelEntries().length,
+        candidates: entries.filter(
+          (entry) => entry.result?.state === "candidate",
+        ).length,
+        ambiguous: entries.filter(
+          (entry) => entry.result?.state === "ambiguous",
+        ).length,
+        conflicts: entries.filter(
+          (entry) => entry.result?.state === "conflict",
+        ).length,
+        missing: entries.filter(
+          (entry) => entry.result?.state === "missing",
+        ).length,
+      };
+      const fallbackReferences = entries.filter(
+        (entry) =>
+          !entry.filledTarget && entry.result?.state === "missing",
+      );
+      const chenyuFallback = {
+        requested: fallbackReferences.length,
+        attempted: false,
+        available: false,
+        reason: "",
+        error: "",
+        scannedLinks: 0,
+        scannedRepositoryFiles: 0,
+      };
+      if (fallbackReferences.length) {
+        this.setMissingModelStatus(
+          `Standard matching could not resolve ${fallbackReferences.length} model references. Trying Chenyu adaptation...`,
+          "loading",
+        );
+        try {
+          chenyuFallback.attempted = true;
+          const fallbackResults = [];
+          let allAvailable = true;
+          for (
+            let offset = 0;
+            offset < fallbackReferences.length;
+            offset += MISSING_MODEL_RESOLVE_CHUNK_SIZE
+          ) {
+            const chunk = fallbackReferences.slice(
+              offset,
+              offset + MISSING_MODEL_RESOLVE_CHUNK_SIZE,
+            );
+            const payload = await fetchJson(
+              "/assets-astral/models/missing/chenyu/resolve",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  items: chunk.map((reference) => ({
+                    key: reference.key,
+                    value: reference.value,
+                    categories: reference.categories,
+                    sha256: reference.sha256,
+                    size: reference.size,
+                  })),
+                }),
+              },
+            );
+            if (scanToken !== this.missingModelScanToken) return;
+            allAvailable = allAvailable && Boolean(payload?.available);
+            if (!chenyuFallback.reason && payload?.reason) {
+              chenyuFallback.reason = String(payload.reason);
+            }
+            chenyuFallback.scannedLinks = Math.max(
+              chenyuFallback.scannedLinks,
+              Math.max(0, Number(payload?.scannedLinks) || 0),
+            );
+            chenyuFallback.scannedRepositoryFiles = Math.max(
+              chenyuFallback.scannedRepositoryFiles,
+              Math.max(0, Number(payload?.scannedRepositoryFiles) || 0),
+            );
+            fallbackResults.push(
+              ...(Array.isArray(payload?.results) ? payload.results : []),
+            );
+          }
+          chenyuFallback.available = allAvailable;
+          if (allAvailable) {
+            const fallbackByKey = new Map(
+              fallbackResults.map((result) => [
+                String(result?.key || ""),
+                result,
+              ]),
+            );
+            for (const entry of fallbackReferences) {
+              const result = fallbackByKey.get(entry.key);
+              if (!result || entry.filledTarget) continue;
+              entry.result = { ...result, source: "chenyu" };
+              entry.candidateTargets = modelCandidateTargets(
+                entry,
+                entry.result.candidates,
+              );
+              entry.selectedTarget =
+                entry.candidateTargets[0]?.target || "";
+              entry.selectedPendingIndex = 0;
+            }
+          }
+        } catch (error) {
+          if (scanToken !== this.missingModelScanToken) return;
+          chenyuFallback.available = false;
+          chenyuFallback.error = String(error?.message || error);
+        }
+        if (scanToken !== this.missingModelScanToken) return;
+      }
+      modelResult.chenyuFallback = chenyuFallback;
+
+      const chenyuAutoFillResult =
+        this.missingAutoFillCheckbox.checked &&
+        chenyuFallback.available &&
+        !chenyuFallback.error
+          ? await this.autoFillChenyuMissingModels(entries, scanToken)
+          : null;
+      if (scanToken !== this.missingModelScanToken) return;
+
+      const chenyuEntries = entries.filter(
+        (entry) => isChenyuMissingModelEntry(entry) && !entry.filledTarget,
+      );
+      const chenyuPendingEntries = chenyuEntries.filter(
+        (entry) => chenyuPendingCandidates(entry).length,
+      );
+      const chenyuPendingChoices = chenyuPendingEntries.reduce(
+        (total, entry) =>
+          total + chenyuPendingCandidates(entry).length,
+        0,
+      );
+      const chenyuMatched = chenyuEntries.filter(
+        (entry) =>
+          ["match", "candidate", "ambiguous"].includes(
+            entry.result?.state,
+          ) &&
+          Array.isArray(entry.result?.candidates) &&
+          entry.result.candidates.length,
+      ).length;
+      const chenyuMissing = chenyuEntries.filter(
+        (entry) => entry.result?.state === "missing",
+      ).length;
+      const chenyuConflicts = chenyuEntries.filter(
+        (entry) => entry.result?.state === "conflict",
+      ).length;
       this.renderMissingModels();
       const statusParts = [
-        `Scan complete: ${reliable} reliable matches, ${candidates} unique same-name candidates, ` +
-          `${ambiguous} multiple same-name, ${conflicts} hash conflicts, ${missing} not found.`,
+        `Standard matching: ${standardCounts.reliable} reliably fillable, ` +
+          `${standardCounts.candidates} unique same-name candidates, ` +
+          `${standardCounts.ambiguous} multiple same-name, ` +
+          `${standardCounts.conflicts} hash conflicts, ` +
+          `${standardCounts.missing} not found.`,
       ];
-      if (autoFillResult) {
-        if (autoFillResult.failures.length) {
+      if (fallbackReferences.length) {
+        if (chenyuFallback.error) {
           statusParts.push(
-            `Auto-filled ${autoFillResult.filled}, ${autoFillResult.failures.length} failed: ` +
-              autoFillResult.failures.join("; "),
+            `Chenyu adaptation failed: ${chenyuFallback.error}`,
           );
-        } else if (autoFillResult.filled) {
+        } else if (!chenyuFallback.available) {
           statusParts.push(
-            `Auto-filled ${autoFillResult.filled} models with the same hash, matching original path, or a unique same-name.`,
+            `Chenyu adaptation is not available on this host: ${chenyuFallback.reason || "repository not found"}`,
           );
         } else {
-          statusParts.push("Auto-fill after scan is enabled, but no model can be filled safely.");
+          statusParts.push(
+            `Chenyu adaptation checked ${fallbackReferences.length} unresolved models: ` +
+              `${chenyuMatched} found in the Chenyu model library, ` +
+              `${chenyuPendingEntries.length} can be filled after creating ` +
+              `${chenyuPendingChoices} safe model link(s), ` +
+              `${chenyuConflicts} hash conflicts, ${chenyuMissing} still not found.`,
+          );
         }
       }
+      if (standardDropdownRefresh.attempted) {
+        if (standardDropdownRefresh.error) {
+          statusParts.push(
+            `ComfyUI model list refresh failed: ${standardDropdownRefresh.error}`,
+          );
+        } else if (standardDropdownRefresh.resolved) {
+          statusParts.push(
+            `Refreshed stale ComfyUI model lists and resolved ${standardDropdownRefresh.resolved} model reference(s).`,
+          );
+        } else {
+          statusParts.push(
+            "Refreshed ComfyUI model lists, but the resolved files still do not match a node dropdown option.",
+          );
+        }
+      }
+      const autoFillFailures = [
+        ...(normalAutoFillResult?.failures || []),
+        ...(chenyuAutoFillResult?.failures || []),
+      ];
+      const totalAutoFilled =
+        (normalAutoFillResult?.filled || 0) +
+        (chenyuAutoFillResult?.filled || 0);
+      if (normalAutoFillResult || chenyuAutoFillResult) {
+        if (autoFillFailures.length) {
+          statusParts.push(
+            `Auto-filled ${totalAutoFilled}, ${autoFillFailures.length} failed: ` +
+              autoFillFailures.join("; "),
+          );
+        } else if (totalAutoFilled || chenyuAutoFillResult?.linksCreated) {
+          let message = `Auto-filled ${totalAutoFilled} models.`;
+          if (chenyuAutoFillResult?.linksCreated) {
+            message +=
+              ` Created ${chenyuAutoFillResult.linksCreated} Chenyu model link(s) and refreshed ComfyUI model dropdowns.`;
+          }
+          statusParts.push(message);
+        } else if (!fallbackReferences.length || chenyuFallback.available) {
+          statusParts.push(
+            "Auto-fill after scan is enabled, but no model can be filled safely.",
+          );
+        }
+      }
+      const finalNeedsAttention = entries.some(
+        (entry) =>
+          !entry.filledTarget &&
+          ["ambiguous", "conflict", "missing"].includes(entry.result?.state),
+      );
       this.setMissingModelStatus(
         statusParts.join(" "),
-        conflicts || missing || autoFillResult?.failures.length
+        standardCounts.conflicts ||
+          finalNeedsAttention ||
+          standardDropdownRefresh.error ||
+          (standardDropdownRefresh.attempted > 0 &&
+            standardDropdownRefresh.resolved <
+              standardDropdownRefresh.attempted) ||
+          autoFillFailures.length ||
+          chenyuFallback.error
           ? "warning"
           : "success",
       );
@@ -10807,7 +11180,8 @@ class ModelManagerBrowser {
       (entry) =>
         !entry.filledTarget &&
         entry.result?.state === "match" &&
-        Boolean(entry.selectedTarget),
+        (Boolean(entry.selectedTarget) ||
+          chenyuPendingCandidates(entry).length > 0),
     );
   }
 
@@ -10853,24 +11227,284 @@ class ModelManagerBrowser {
     return result;
   }
 
+  chenyuAutoFillChoice(entry) {
+    if (
+      entry?.filledTarget ||
+      !isChenyuMissingModelEntry(entry)
+    ) {
+      return null;
+    }
+    const state = entry.result?.state;
+    const targets = Array.isArray(entry.candidateTargets)
+      ? entry.candidateTargets.filter((item) => item?.target)
+      : [];
+    const pending = chenyuPendingCandidates(entry);
+    if (state === "match") {
+      if (targets.length) {
+        return {
+          target: targets[0].target,
+          candidate: targets[0].candidate,
+        };
+      }
+      if (pending.length) {
+        return { target: "", candidate: pending[0] };
+      }
+      return null;
+    }
+    if (state === "candidate") {
+      if (targets.length + pending.length !== 1) return null;
+      if (targets.length) {
+        return {
+          target: targets[0].target,
+          candidate: targets[0].candidate,
+        };
+      }
+      return { target: "", candidate: pending[0] };
+    }
+    return null;
+  }
+
+  async exposeChenyuCandidate(candidate) {
+    if (!candidate?.needsLink) {
+      throw new Error("The Chenyu candidate does not require a model link.");
+    }
+    return fetchJson(
+      "/assets-astral/models/missing/chenyu/link",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category: candidate.category,
+          rootIndex: candidate.rootIndex,
+          sourcePool: candidate.sourcePool,
+          canonicalCategory: candidate.canonicalCategory,
+          canonicalRelativePath:
+            candidate.canonicalRelativePath || candidate.relativePath,
+        }),
+      },
+    );
+  }
+
+  async refreshMissingModelDropdowns() {
+    const command = app.extensionManager?.command;
+    const refreshErrors = [];
+    let refreshed = false;
+    if (typeof command?.execute === "function") {
+      try {
+        await command.execute("Comfy.RefreshNodeDefinitions");
+        refreshed = true;
+      } catch (error) {
+        refreshErrors.push(error);
+      }
+    }
+    if (typeof app.refreshComboInNodes === "function") {
+      try {
+        await app.refreshComboInNodes();
+        refreshed = true;
+      } catch (error) {
+        refreshErrors.push(error);
+      }
+    }
+    const graph = app?.graph;
+    const nodes = Array.isArray(graph?._nodes) ? graph._nodes : [];
+    for (const node of nodes) {
+      if (typeof node?.refreshComboInNode !== "function") continue;
+      try {
+        await node.refreshComboInNode();
+        refreshed = true;
+      } catch (error) {
+        refreshErrors.push(error);
+      }
+    }
+
+    const entries = Array.isArray(this.missingModelResult?.entries)
+      ? this.missingModelResult.entries
+      : [];
+    const needsMultiLoraOptions = entries.some(
+      (entry) => entry?.multiLora,
+    );
+    let optionsError = null;
+    try {
+      await this.loadMultiLoraOptions(true);
+      for (const entry of entries) {
+        if (entry?.multiLora) {
+          entry.modelOptions = this.multiLoraOptions.slice();
+        }
+      }
+    } catch (error) {
+      optionsError = error;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+
+    if (!refreshed) {
+      if (refreshErrors.length) throw refreshErrors[0];
+      throw (
+        optionsError ||
+        new Error(
+          "The current ComfyUI frontend does not expose a model refresh API.",
+        )
+      );
+    }
+    if (optionsError && needsMultiLoraOptions) throw optionsError;
+  }
+
+  bindLiveMissingModelEntry(entry) {
+    const graph = app?.graph;
+    const nodes = Array.isArray(graph?._nodes) ? graph._nodes : [];
+    const liveNode =
+      typeof graph?.getNodeById === "function"
+        ? graph.getNodeById(entry.node?.id)
+        : nodes.find((node) => node?.id === entry.node?.id) || null;
+    if (!liveNode) return false;
+    const widgets = Array.isArray(liveNode.widgets) ? liveNode.widgets : [];
+    const indexedWidget = widgets[entry.widgetIndex];
+    if (
+      indexedWidget &&
+      String(indexedWidget.name || "") === String(entry.widgetName || "")
+    ) {
+      entry.node = liveNode;
+      entry.widget = indexedWidget;
+    } else {
+      const namedWidget = widgets.find(
+        (widget) =>
+          String(widget?.name || "") === String(entry.widgetName || ""),
+      );
+      if (!namedWidget) return false;
+      entry.node = liveNode;
+      entry.widget = namedWidget;
+      entry.widgetIndex = widgets.indexOf(namedWidget);
+    }
+    entry.modelOptions = entry.multiLora
+      ? this.multiLoraOptions.slice()
+      : modelComboValues(entry.widget);
+    return true;
+  }
+
+  async autoFillChenyuMissingModels(entries, scanToken = 0) {
+    const report = {
+      attempted: 0,
+      filled: 0,
+      linksCreated: 0,
+      linksAlreadyPresent: 0,
+      failures: [],
+    };
+    const ready = [];
+    const linkedReady = [];
+    for (const entry of entries) {
+      if (entry.filledTarget || !isChenyuMissingModelEntry(entry)) {
+        continue;
+      }
+      const choice = this.chenyuAutoFillChoice(entry);
+      if (!choice) continue;
+      report.attempted += 1;
+      if (choice.target) {
+        ready.push({ entry, target: choice.target });
+        continue;
+      }
+      try {
+        const linked = await this.exposeChenyuCandidate(choice.candidate);
+        if (scanToken && scanToken !== this.missingModelScanToken) {
+          return report;
+        }
+        entry.chenyuLink = linked;
+        if (linked.created) report.linksCreated += 1;
+        else report.linksAlreadyPresent += 1;
+        linkedReady.push({ entry, linked });
+      } catch (error) {
+        report.failures.push(
+          `${entry.nodeTitle} · ${entry.widgetName}: ${error.message || error}`,
+        );
+      }
+    }
+    if (scanToken && scanToken !== this.missingModelScanToken) {
+      return report;
+    }
+
+    if (linkedReady.length) {
+      try {
+        await this.refreshMissingModelDropdowns();
+      } catch (error) {
+        report.failures.push(
+          `ComfyUI refresh: ${error.message || error}`,
+        );
+        linkedReady.length = 0;
+      }
+      for (const { entry, linked } of linkedReady) {
+        if (!this.bindLiveMissingModelEntry(entry)) {
+          report.failures.push(
+            `${entry.nodeTitle} · ${entry.widgetName}: the node or model widget changed and is no longer on the current canvas.`,
+          );
+          continue;
+        }
+        const target = modelOptionForCandidate(entry, linked, {
+          allowBasenameFallback: true,
+        });
+        if (!target) {
+          report.failures.push(
+            `${entry.nodeTitle} · ${entry.widgetName}: the new model link is not present in this node dropdown yet. Refresh and scan again.`,
+          );
+          continue;
+        }
+        ready.push({ entry, target });
+      }
+    }
+    if (!ready.length) return report;
+
+    const graph = app?.graph;
+    graph?.beforeChange?.();
+    try {
+      for (const { entry, target } of ready) {
+        try {
+          if (!this.bindLiveMissingModelEntry(entry)) {
+            throw new Error(
+              "The node or model widget changed. Scan again.",
+            );
+          }
+          this.applyMissingModelTarget(entry, target);
+          report.filled += 1;
+        } catch (error) {
+          report.failures.push(
+            `${entry.nodeTitle} · ${entry.widgetName}: ${error.message || error}`,
+          );
+        }
+      }
+    } finally {
+      graph?.afterChange?.();
+    }
+    if (report.filled) graph?.setDirtyCanvas?.(true, true);
+    return report;
+  }
+
   renderMissingModels() {
     const entries = Array.isArray(this.missingModelResult?.entries)
       ? this.missingModelResult.entries
       : [];
-    const reliable = this.reliableMissingModelEntries().length;
     const filled = entries.filter((entry) => Boolean(entry.filledTarget)).length;
-    const candidates = entries.filter(
-      (entry) => entry.result?.state === "candidate",
+    const standardEntries = entries.filter(
+      (entry) => !isChenyuMissingModelEntry(entry),
+    );
+    const reliable = standardEntries.filter(
+      (entry) =>
+        !entry.filledTarget &&
+        entry.result?.state === "match" &&
+        Boolean(entry.selectedTarget),
     ).length;
-    const ambiguous = entries.filter(
-      (entry) => entry.result?.state === "ambiguous",
-    ).length;
-    const conflicts = entries.filter(
-      (entry) => entry.result?.state === "conflict",
-    ).length;
-    const missing = entries.filter(
-      (entry) => entry.result?.state === "missing",
-    ).length;
+    const standardState = (state) =>
+      standardEntries.filter((entry) => entry.result?.state === state).length;
+    const candidates = standardState("candidate");
+    const ambiguous = standardState("ambiguous");
+    const conflicts = standardState("conflict");
+    const missing = standardState("missing");
+    const chenyuPendingEntries = entries.filter(
+      (entry) =>
+        !entry.filledTarget &&
+        chenyuPendingCandidates(entry).length > 0,
+    );
+    const chenyuPendingChoices = chenyuPendingEntries.reduce(
+      (total, entry) =>
+        total + chenyuPendingCandidates(entry).length,
+      0,
+    );
 
     if (!entries.length) {
       this.missingModelSummary.textContent = "";
@@ -10882,10 +11516,15 @@ class ModelManagerBrowser {
       return;
     }
     this.missingModelSummary.textContent =
-      `The current workflow has ${entries.length} missing model references: ` +
+      `The current workflow has ${entries.length} missing model references. Standard matching: ` +
       `${reliable} reliably fillable, ${candidates} unique same-name candidates, ` +
       `${ambiguous} multiple same-name, ${conflicts} hash conflicts, ${missing} not found` +
       (filled ? `; ${filled} filled.` : ".");
+    if (chenyuPendingEntries.length) {
+      this.missingModelSummary.textContent +=
+        ` Chenyu adaptation found ${chenyuPendingChoices} repository model(s) ` +
+        `for ${chenyuPendingEntries.length} reference(s) that can be exposed with safe model links.`;
+    }
 
     const fragment = document.createDocumentFragment();
     for (const entry of entries) {
@@ -10898,8 +11537,77 @@ class ModelManagerBrowser {
     );
   }
 
+  missingModelStateLabel(entry) {
+    const state = entry.result?.state || "missing";
+    if (isChenyuMissingModelEntry(entry)) {
+      const pending = chenyuPendingCandidates(entry).length > 0;
+      if (state === "match") {
+        return pending ? "Chenyu match · link needed" : "Chenyu match";
+      }
+      if (state === "candidate") {
+        return pending
+          ? "Chenyu candidate · link needed"
+          : "Chenyu candidate";
+      }
+      if (state === "ambiguous") {
+        return pending ? "Chenyu choices · link needed" : "Chenyu choices";
+      }
+      if (state === "conflict") return "Chenyu hash conflict";
+      return "Not Found";
+    }
+    return MISSING_MODEL_STATE_LABELS[state] || "Not Found";
+  }
+
   missingModelStateDescription(entry) {
     const state = entry.result?.state || "missing";
+    if (isChenyuMissingModelEntry(entry)) {
+      const pending = chenyuPendingCandidates(entry);
+      const candidates = Array.isArray(entry.result?.candidates)
+        ? entry.result.candidates
+        : [];
+      const hasAvailable = Boolean(entry.candidateTargets?.length);
+      if (state === "match" && entry.result?.via === "sha256") {
+        if (pending.length && hasAvailable) {
+          return "Chenyu adaptation matched this workflow SHA256 to multiple files. Choose an exposed model link to fill directly, or confirm a repository-only file to create a safe link first.";
+        }
+        return pending.length
+          ? "Chenyu adaptation matched this workflow SHA256 to a file in the Chenyu repository. Confirm to create a safe model link and fill."
+          : "Chenyu adaptation matched this workflow SHA256 to an exposed model link and can fill it safely.";
+      }
+      if (state === "match" && entry.result?.via === "path") {
+        if (pending.length && hasAvailable) {
+          return "Chenyu adaptation matched the normalized relative path to multiple files. Choose an exposed model link to fill directly, or confirm a repository-only file to create a safe link first.";
+        }
+        return pending.length
+          ? "Chenyu adaptation matched the normalized relative path in the Chenyu repository. Confirm to create a safe model link and fill."
+          : "Chenyu adaptation matched the normalized relative path to an exposed model link and can fill it safely.";
+      }
+      if (state === "candidate" && pending.length) {
+        return "Standard model filling found nothing. One unique same-name file exists in the Chenyu repository; confirming will create a symbolic link to the original file, refresh ComfyUI, and fill the workflow without copying, moving, or overwriting files.";
+      }
+      if (state === "ambiguous" && pending.length) {
+        return hasAvailable
+          ? "Chenyu adaptation found multiple same-name matches, including exposed links and repository-only files. Select one; repository-only choices create a safe link first."
+          : "The Chenyu repository has multiple same-name files that are not exposed yet. Select the intended file; filling will create its safe model link first.";
+      }
+      if (
+        ["match", "candidate", "ambiguous"].includes(state) &&
+        candidates.length &&
+        !entry.candidateTargets?.length
+      ) {
+        return "The model exists locally, but its value is missing from this node's dropdown. Refresh the model list and scan again.";
+      }
+      if (state === "candidate") {
+        return "Chenyu adaptation found one unique same-name model among exposed model links. Confirm before filling.";
+      }
+      if (state === "ambiguous") {
+        return "Chenyu adaptation found multiple same-name exposed model links. Select one.";
+      }
+      if (state === "conflict") {
+        return "A Chenyu repository file has the same name, but its SHA256 differs from the workflow record. Name-based replacement was blocked.";
+      }
+      return "Neither standard matching nor Chenyu adaptation found a matching model file.";
+    }
     if (
       ["match", "candidate", "ambiguous"].includes(state) &&
       Array.isArray(entry.result?.candidates) &&
@@ -10951,7 +11659,7 @@ class ModelManagerBrowser {
       "astral-am-missing-badge",
       state === "filled"
         ? "Filled"
-        : MISSING_MODEL_STATE_LABELS[state] || "Not Found",
+        : this.missingModelStateLabel(entry),
     );
     header.append(heading, badge);
 
@@ -10992,7 +11700,14 @@ class ModelManagerBrowser {
           createElement(
             "span",
             "astral-am-muted",
-            candidate.size ? formatBytes(candidate.size) : "",
+            [
+              candidate.size ? formatBytes(candidate.size) : "",
+              candidate.needsLink
+                ? "Chenyu repository · link needed"
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
           ),
         );
         candidateList.append(candidateRow);
@@ -11001,49 +11716,85 @@ class ModelManagerBrowser {
     }
 
     if (entry.filledTarget) return row;
-    const availableTargets = Array.isArray(entry.candidateTargets)
-      ? entry.candidateTargets
-      : [];
-    if (!["match", "candidate", "ambiguous"].includes(state) ||
-        !availableTargets.length) {
+    const choices = missingModelManualChoices(entry);
+    if (
+      !["match", "candidate", "ambiguous"].includes(state) ||
+      !choices.length
+    ) {
       return row;
     }
 
     const actions = createElement("div", "astral-am-missing-actions");
-    if (availableTargets.length > 1) {
-      const select = createCustomDropdown(
+    const displayTarget = markUntranslated(
+      createElement("code", "astral-am-missing-target"),
+    );
+    const selectedChoiceFor = (value) =>
+      choices.find((choice) => choice.value === value) || null;
+    let selectedChoice =
+      choices.find(
+        (choice) =>
+          choice.kind === "fill" &&
+          Boolean(entry.selectedTarget) &&
+          choice.target === entry.selectedTarget,
+      ) ||
+      choices.find(
+        (choice) =>
+          choice.kind === "link" &&
+          choice.pendingIndex ===
+            Math.max(0, Number(entry.selectedPendingIndex) || 0),
+      ) ||
+      choices.find(
+        (choice) => choice.kind === "fill" && Boolean(entry.selectedTarget),
+      ) ||
+      choices[0];
+    const fill = createElement("button", "astral-am-button is-small is-primary");
+    fill.type = "button";
+    const syncChoice = (value) => {
+      selectedChoice = selectedChoiceFor(value) || selectedChoice || choices[0];
+      if (selectedChoice.kind === "link") {
+        entry.selectedTarget = "";
+        entry.selectedPendingIndex = selectedChoice.pendingIndex;
+        fill.textContent = "Link & Fill";
+      } else {
+        entry.selectedTarget = selectedChoice.target;
+        entry.selectedPendingIndex = 0;
+        fill.textContent = state === "candidate" ? "Confirm Fill" : "Fill";
+      }
+      displayTarget.textContent =
+        selectedChoice.kind === "link"
+          ? selectedChoice.candidate.relativePath
+          : selectedChoice.target;
+    };
+    let select = null;
+    if (choices.length > 1) {
+      select = createCustomDropdown(
         "astral-am-missing-candidate-dropdown",
       );
-      select.element.setAttribute("aria-label", `Replacement model for ${entry.widgetName}`);
-      select.setOptions(
-        availableTargets.map(({ candidate, target }) => ({
-          value: target,
-          label: `${candidate.category} / ${candidate.relativePath}`,
-          title: `Replace ${entry.value} with ${target}`,
-        })),
-        entry.selectedTarget,
+      select.element.setAttribute(
+        "aria-label",
+        `Replacement model for ${entry.widgetName}`,
       );
-      entry.selectedTarget = select.value;
-      select.onChange((value) => {
-        entry.selectedTarget = value;
-      });
+      select.setOptions(
+        choices.map((choice) => ({
+          value: choice.value,
+          label: `${choice.candidate.category} / ${choice.candidate.relativePath}`,
+          title:
+            choice.kind === "link"
+              ? `Create a safe Chenyu link for ${choice.candidate.relativePath}`
+              : `Replace ${entry.value} with ${choice.target}`,
+        })),
+        selectedChoice.value,
+      );
+      syncChoice(select.value);
+      select.onChange((value) => syncChoice(value));
       actions.append(select.element);
     } else {
-      const target = availableTargets[0].target;
-      entry.selectedTarget = target;
-      actions.append(
-        markUntranslated(
-          createElement("code", "astral-am-missing-target", target),
-        ),
-      );
+      syncChoice(selectedChoice.value);
     }
-    const fill = createElement(
-      "button",
-      "astral-am-button is-small is-primary",
-      state === "candidate" ? "Confirm Fill" : "Fill",
-    );
-    fill.type = "button";
-    fill.title = `Only changes ${entry.nodeTitle} · ${entry.widgetName} in the current workflow`;
+    actions.append(displayTarget);
+    fill.title = isChenyuMissingModelEntry(entry)
+      ? `Fill the selected option. Repository-only choices first create a safe symbolic link and refresh model dropdowns; only ${entry.nodeTitle} · ${entry.widgetName} in the current workflow is changed.`
+      : `Only changes ${entry.nodeTitle} · ${entry.widgetName} in the current workflow`;
     fill.addEventListener("click", () =>
       void this.fillMissingModelEntry(entry),
     );
@@ -11070,33 +11821,60 @@ class ModelManagerBrowser {
     if (widgetIndex < 0) {
       throw new Error("The model widget changed. Scan again.");
     }
-    if (entry.widget.value !== entry.value) {
+    const multiLora =
+      Boolean(entry.multiLora) &&
+      isMultiLoraRowWidget(liveNode, entry.widget);
+    if (entry.multiLora && !multiLora) {
+      throw new Error("The multi-LoRA widget changed. Scan again.");
+    }
+    if (
+      multiLora &&
+      (!entry.widget.value || typeof entry.widget.value !== "object")
+    ) {
+      throw new Error("The multi-LoRA row value changed. Scan again.");
+    }
+    const currentValue = multiLora
+      ? entry.widget.value.lora
+      : entry.widget.value;
+    if (currentValue !== entry.value) {
       throw new Error("The model value changed after scanning. Scan again.");
     }
-    const option = modelComboValues(entry.widget).find(
-      (value) => value === target || similarModelPath(value, target),
-    );
+    const options = missingModelReferenceOptions(entry);
+    const option =
+      options.find((value) => value === target) ||
+      options.find((value) => similarModelPath(value, target));
     if (!option) {
       throw new Error("The target model is no longer in the node dropdown. Refresh the model list and scan again.");
     }
-    const oldValue = entry.widget.value;
-    entry.widget.value = option;
-    if (
-      Array.isArray(liveNode.widgets_values) &&
-      widgetIndex < liveNode.widgets_values.length
-    ) {
-      liveNode.widgets_values[widgetIndex] = option;
+    const oldValue = multiLora ? { ...entry.widget.value } : currentValue;
+    let nextValue = option;
+    if (multiLora) {
+      if (typeof entry.widget.setLora === "function") {
+        entry.widget.setLora(option);
+      } else {
+        entry.widget.value.lora = option;
+      }
+      entry.widget.getLoraInfo?.(true);
+      nextValue = entry.widget.value;
+    } else {
+      entry.widget.value = option;
+      if (
+        Array.isArray(liveNode.widgets_values) &&
+        widgetIndex < liveNode.widgets_values.length
+      ) {
+        liveNode.widgets_values[widgetIndex] = option;
+      }
+      entry.widget.callback?.(
+        option,
+        app.canvas,
+        liveNode,
+        app.canvas?.graph_mouse,
+        null,
+      );
     }
-    entry.widget.callback?.(
-      option,
-      app.canvas,
-      liveNode,
-      app.canvas?.graph_mouse,
-      null,
-    );
     liveNode.onWidgetChanged?.(
       entry.widget.name,
-      option,
+      nextValue,
       oldValue,
       entry.widget,
     );
@@ -11110,7 +11888,65 @@ class ModelManagerBrowser {
   }
 
   async fillMissingModelEntry(entry) {
-    const target = entry.selectedTarget;
+    let target = entry.selectedTarget;
+    let linkInfo = null;
+    const pendingCandidates = chenyuPendingCandidates(entry);
+    if (!target && pendingCandidates.length) {
+      const selectedIndex = Math.min(
+        Math.max(0, Number(entry.selectedPendingIndex) || 0),
+        pendingCandidates.length - 1,
+      );
+      const candidate = pendingCandidates[selectedIndex];
+      this.setMissingModelStatus(
+        `Preparing a safe Chenyu model link for ${candidate.relativePath}...`,
+        "loading",
+      );
+      try {
+        linkInfo = await this.exposeChenyuCandidate(candidate);
+        entry.chenyuLink = linkInfo;
+      } catch (error) {
+        this.setMissingModelStatus(
+          `Chenyu model link failed: ${error.message || error}`,
+          "error",
+        );
+        return false;
+      }
+      this.setMissingModelStatus(
+        "The Chenyu model link is ready. Refreshing ComfyUI model dropdowns...",
+        "loading",
+      );
+      try {
+        await this.refreshMissingModelDropdowns();
+      } catch (error) {
+        this.setMissingModelStatus(
+          `The Chenyu model link is ready at ${linkInfo.relativePath}, but ComfyUI refresh failed: ${error.message || error}. Refresh manually and scan again.`,
+          "error",
+        );
+        return false;
+      }
+      if (!this.bindLiveMissingModelEntry(entry)) {
+        this.setMissingModelStatus(
+          `The Chenyu model link is ready at ${linkInfo.relativePath}, but the node or model widget changed. Refresh and scan again.`,
+          "warning",
+        );
+        return false;
+      }
+      target =
+        modelOptionForCandidate(entry, linkInfo, {
+          allowBasenameFallback: true,
+        }) ||
+        modelOptionForCandidate(entry, candidate, {
+          allowBasenameFallback: true,
+        });
+      if (!target) {
+        this.setMissingModelStatus(
+          `The Chenyu model link is ready at ${linkInfo.relativePath}, but this node dropdown still does not contain it. Refresh and scan again.`,
+          "warning",
+        );
+        return false;
+      }
+      entry.selectedTarget = target;
+    }
     if (!target) {
       this.setMissingModelStatus("Select an available local model first.", "warning");
       return false;
@@ -11132,8 +11968,11 @@ class ModelManagerBrowser {
     graph?.setDirtyCanvas?.(true, true);
     this.renderMissingModels();
     this.setMissingModelStatus(
-      `${entry.nodeTitle} · ${entry.widgetName} filled with ${applied}.` +
-        " Only the current workflow was modified; the workflow has not been saved.",
+      linkInfo
+        ? `${entry.nodeTitle} · ${entry.widgetName} filled with ${applied}.` +
+            ` Chenyu adaptation ${linkInfo.created ? "created" : "verified"} a safe model link, refreshed ComfyUI model dropdowns, and changed only the current workflow; the workflow has not been saved.`
+        : `${entry.nodeTitle} · ${entry.widgetName} filled with ${applied}.` +
+            " Only the current workflow was modified; the workflow has not been saved.",
       "success",
     );
     return true;
@@ -12047,7 +12886,12 @@ class AssetManager {
     this.assetTab.type = "button";
     this.modelTab.type = "button";
     this.chatTab.type = "button";
-    tabs.append(this.promptTab, this.assetTab, this.modelTab, this.chatTab);
+    tabs.append(
+      this.promptTab,
+      this.assetTab,
+      this.modelTab,
+      this.chatTab,
+    );
 
     const main = createElement("main", "astral-am-main");
     this.promptPane = createElement("div", "astral-am-pane-host");
@@ -12323,7 +13167,11 @@ class AssetManager {
 
   showTab(tab) {
     if (tab === "loras") tab = "models";
-    if (!["prompts", "assets", "models", "chat", "workspace"].includes(tab)) {
+    if (
+      !["prompts", "assets", "models", "chat", "workspace"].includes(
+        tab,
+      )
+    ) {
       tab = "prompts";
     }
     if (tab !== "prompts") this.promptBrowser?.hideSkillPreview();
@@ -12340,6 +13188,7 @@ class AssetManager {
     this.assetTab.classList.toggle("is-active", tab === "assets");
     this.modelTab.classList.toggle("is-active", tab === "models");
     this.chatTab.classList.toggle("is-active", tab === "chat");
+    if (tab === "models") this.modelBrowser?.showLoraPane();
     if (
       tab === "prompts" &&
       ["chat", "apiConfig"].includes(this.promptBrowser.mode)
@@ -12385,6 +13234,7 @@ class AssetManager {
       }
 
       this.modelBrowser.lorasLoaded = false;
+      this.modelBrowser.multiLoraOptionsLoaded = false;
       this.loraBrowser.selected.clear();
       this.loraBrowser.selectionPool.clear();
       this.loraBrowser.selectionScopeComplete = false;
