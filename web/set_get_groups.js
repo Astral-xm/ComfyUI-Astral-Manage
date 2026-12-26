@@ -23,6 +23,7 @@ const SET_GET_SLOT_FONT = "12px Inter, sans-serif";
 const SET_GET_SLOT_TEXT_COLOR = "#AAA";
 const SET_GET_EMPTY_SLOT_COLOR = "#797979";
 const SET_GET_DRAW_GUARD_FLAG = "__astralSetGetDrawGuardV2";
+const SET_GET_REMOVAL_HOOK_FLAG = "__astralSetGetRemovalHook";
 const CANVAS_TOOLKIT_PATCH_FLAG = "__ct_patched_v9";
 const DRAW_GUARD_TOOLKIT_WAIT_MS = 3000;
 const DRAW_GUARD_WATCH_MS = 30000;
@@ -933,6 +934,7 @@ function scheduleSetGetNodeDrawGuard() {
   let toolkitWasReady = false;
 
   const attempt = () => {
+    installSetGetRemovalHook();
     const prototype = globalThis.LGraphCanvas?.prototype;
     if (!prototype || typeof prototype.drawNode !== "function") {
       if (Date.now() - startedAt < DRAW_GUARD_WATCH_MS) {
@@ -1224,14 +1226,513 @@ function getActiveGraph() {
 
 function refreshGraphGets(graph) {
   for (const node of graphNodes(graph)) {
-    if (node?.type === GET_GROUP_NODE) node.refreshFromSetGroup?.();
+    if (
+      node?.type === GET_GROUP_NODE
+      && !node._astralRemovingThroughRemoveNode
+    ) {
+      node.refreshFromSetGroup?.();
+    }
   }
 }
 
 
 function refreshGetCombos(graph) {
   for (const node of graphNodes(graph)) {
-    if (node?.type === GET_GROUP_NODE) node.refreshPortChoices?.();
+    if (
+      node?.type === GET_GROUP_NODE
+      && !node._astralRemovingThroughRemoveNode
+    ) {
+      node.refreshPortChoices?.();
+    }
+  }
+}
+
+
+function setGetRemovalHookPrototypes() {
+  const prototypes = [];
+  if (globalThis.LGraph?.prototype) {
+    prototypes.push(globalThis.LGraph.prototype);
+  }
+  if (
+    globalThis.LiteGraph?.LGraph?.prototype
+    && !prototypes.includes(globalThis.LiteGraph.LGraph.prototype)
+  ) {
+    prototypes.push(globalThis.LiteGraph.LGraph.prototype);
+  }
+  return prototypes;
+}
+
+
+function isSetGetRemovalHookInstalled() {
+  return setGetRemovalHookPrototypes().some((prototype) => (
+    typeof prototype.removeNode === "function"
+    && Boolean(prototype.removeNode[SET_GET_REMOVAL_HOOK_FLAG])
+  ));
+}
+
+
+export function installSetGetRemovalHook() {
+  let installed = false;
+  for (const prototype of setGetRemovalHookPrototypes()) {
+    if (typeof prototype.removeNode !== "function") continue;
+    if (prototype.removeNode[SET_GET_REMOVAL_HOOK_FLAG]) {
+      installed = true;
+      continue;
+    }
+    const originalRemoveNode = prototype.removeNode;
+    const guardedRemoveNode = function astralSetGetRemoveNode(node, ...args) {
+      const isSetGroup = node?.type === SET_GROUP_NODE;
+      const isGetGroup = node?.type === GET_GROUP_NODE;
+      const isSetGetNode = isSetGroup || isGetGroup;
+      if (isSetGetNode) {
+        node._astralRemovingThroughRemoveNode = true;
+        node._astralSetGetRemovalSnapshot = isSetGroup
+          ? captureSetGroupRemovalSnapshot(node)
+          : captureGetGroupRemovalSnapshot(node);
+      }
+      try {
+        return originalRemoveNode.call(this, node, ...args);
+      } finally {
+        if (isSetGetNode) {
+          delete node._astralRemovingThroughRemoveNode;
+          delete node._astralSetGetRemovalSnapshot;
+        }
+      }
+    };
+    guardedRemoveNode[SET_GET_REMOVAL_HOOK_FLAG] = true;
+    prototype.removeNode = guardedRemoveNode;
+    installed = true;
+  }
+  return installed;
+}
+
+
+function outputConnectedForNode(node, slotIndex) {
+  const graph = node?.graph;
+  if (!graph) return false;
+  return graphLinkValues(graph).some((link) => (
+    link
+    && String(link.origin_id) === String(node.id)
+    && Number(link.origin_slot) === slotIndex
+  ));
+}
+
+
+function shouldRunSetGetDeletionCleanup(node) {
+  const graph = node?.graph;
+  if (!graph || app?.configuringGraph) return false;
+  if (isSetGetRemovalHookInstalled()) {
+    return Boolean(node._astralRemovingThroughRemoveNode);
+  }
+  if (
+    node.type === SET_GROUP_NODE
+    && (node.inputs || []).some((_input, index) => (
+      isSetInputConnected(node, index)
+    ))
+  ) {
+    return false;
+  }
+  if (
+    node.type === GET_GROUP_NODE
+    && (node.outputs || []).some((_output, index) => (
+      outputConnectedForNode(node, index)
+    ))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+
+function captureSetGroupPortSource(node, slotIndex) {
+  const graph = node?.graph;
+  if (!graph) return null;
+  const source = sourceInfoForInput(node, slotIndex);
+  if (!source?.sourceNode || source.originSlot == null) return null;
+  if (source.sourceNode.graph !== graph) return null;
+  return {
+    sourceNode: source.sourceNode,
+    originSlot: source.originSlot,
+    parentId: source.link?.parentId ?? null,
+    type: source.type || null,
+  };
+}
+
+
+function collectOutputTargetDescriptors(node, slotIndex) {
+  const graph = node?.graph;
+  const output = node?.outputs?.[slotIndex];
+  if (!graph || !output) return [];
+  const targets = [];
+  const seen = new Set();
+  const addLink = (link) => {
+    if (!link || link.target_id == null || link.target_slot == null) return;
+    const key = [
+      String(link.target_id),
+      String(link.target_slot),
+      link.parentId == null ? "" : String(link.parentId),
+    ].join(":");
+    if (seen.has(key)) return;
+    seen.add(key);
+    targets.push({
+      targetId: link.target_id,
+      targetSlot: link.target_slot,
+      parentId: link.parentId ?? null,
+      type: link.type ?? null,
+    });
+  };
+  for (const linkId of output.links || []) {
+    addLink(graphLink(graph, linkId));
+  }
+  if (!targets.length) {
+    for (const link of graphLinkValues(graph)) {
+      if (
+        String(link?.origin_id) === String(node.id)
+        && Number(link?.origin_slot) === Number(slotIndex)
+      ) {
+        addLink(link);
+      }
+    }
+  }
+  return targets;
+}
+
+
+function collectGetGroupTargetsByKey(node, key) {
+  const targets = [];
+  const seen = new Set();
+  const outputs = node?.outputs || [];
+  for (let slot = 0; slot < outputs.length; slot += 1) {
+    const output = outputs[slot];
+    if (!output || output._astralGetPlaceholder) continue;
+    const outputKey = portNameKey(output._astralGetPortName || output.name);
+    if (outputKey !== key) continue;
+    for (const target of collectOutputTargetDescriptors(node, slot)) {
+      const dedupeKey = [
+        String(target.targetId),
+        String(target.targetSlot),
+        target.parentId == null ? "" : String(target.parentId),
+      ].join(":");
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      targets.push(target);
+    }
+  }
+  return targets;
+}
+
+
+function connectRestoredWireTargets(graph, source, targets) {
+  if (!graph || !source?.sourceNode || source.originSlot == null) return 0;
+  const sourceNode = source.sourceNode;
+  if (sourceNode.graph !== graph) return 0;
+  const sourceSlot = Math.trunc(Number(source.originSlot));
+  const sourceOutput = sourceNode.outputs?.[sourceSlot];
+  if (!Number.isInteger(sourceSlot) || !sourceOutput) return 0;
+  const sourceType = sourceOutput.type ?? source.type ?? "*";
+  let connected = 0;
+  for (const targetInfo of targets || []) {
+    const target = graph.getNodeById?.(targetInfo.targetId);
+    if (!target || target.graph !== graph) continue;
+    const targetSlot = Math.trunc(Number(targetInfo.targetSlot));
+    const targetInput = target.inputs?.[targetSlot];
+    if (!Number.isInteger(targetSlot) || !targetInput) continue;
+    if (
+      String(sourceNode.id) === String(target.id)
+      && sourceSlot === targetSlot
+    ) {
+      continue;
+    }
+    if (!typesCompatible(targetInput.type, sourceType)) continue;
+    if (inputLinkForSlot(target, targetSlot)) continue;
+    try {
+      if (targetInfo.parentId != null) {
+        sourceNode.connect(sourceSlot, target, targetSlot, targetInfo.parentId);
+      } else {
+        sourceNode.connect(sourceSlot, target, targetSlot);
+      }
+    } catch {
+      try {
+        sourceNode.connect(sourceSlot, target, targetSlot);
+      } catch {
+        // The target may no longer accept a connection.
+      }
+    }
+    if (inputLinkForSlot(target, targetSlot)) connected += 1;
+  }
+  if (connected) {
+    app.canvas?.setDirty?.(true, true);
+  }
+  return connected;
+}
+
+
+function captureSetGroupRemovalSnapshot(node) {
+  const entries = [];
+  const seen = new Set();
+  for (const port of node?.getActivePorts?.() || []) {
+    const key = portNameKey(port?.name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    entries.push({
+      name: port.name,
+      key,
+      portId: port.portId ?? null,
+      slot: port.slot,
+      type: port.type ?? null,
+      source: captureSetGroupPortSource(node, port.slot),
+    });
+  }
+  return {
+    ports: entries,
+    snapshot: true,
+  };
+}
+
+
+function captureGetGroupRemovalSnapshot(node) {
+  const entries = [];
+  const seen = new Set();
+  const names = node?.getRequestedNames?.() || [];
+  const outputs = node?.outputs || [];
+  for (let slot = 0; slot < outputs.length; slot += 1) {
+    const output = outputs[slot];
+    if (!output || output._astralGetPlaceholder) continue;
+    let resolved = null;
+    try {
+      resolved = node.getResolvedPort?.(slot) || null;
+    } catch {
+      resolved = null;
+    }
+    const name = normalizePortName(
+      resolved?.name
+      || output._astralGetPortName
+      || output.name
+      || names[slot]
+      || "",
+    );
+    if (!name || name === "*") continue;
+    const key = portNameKey(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const source = resolved?.setNode && resolved.slot != null
+      ? captureSetGroupPortSource(resolved.setNode, resolved.slot)
+      : null;
+    entries.push({
+      name,
+      key,
+      slot,
+      portId: resolved?.portId ?? output._astralPortId ?? null,
+      setNodeId: resolved?.setNode ? resolved.setNode.id : (
+        output._astralSetNodeId ?? null
+      ),
+      targets: collectOutputTargetDescriptors(node, slot),
+      source,
+    });
+  }
+  return {
+    ports: entries,
+    snapshot: true,
+  };
+}
+
+
+function captureSetGroupRemovalPorts(node) {
+  const entries = [];
+  const seen = new Set();
+  const properties = node?.properties || {};
+  const storedNames = properties.portNames || {};
+  const inputs = node?.inputs || [];
+  for (let index = 0; index < inputs.length; index += 1) {
+    const input = inputs[index];
+    if (!input || input._astralSetPlaceholder) continue;
+    const portId = input._astralPortId || properties.portIds?.[index] || null;
+    const storedName = portId ? storedNames[portId] : "";
+    const name = normalizePortName(
+      (input.name && input.name !== "*" ? input.name : "") || storedName || "",
+    );
+    if (!name || name === "*") continue;
+    const key = portNameKey(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    entries.push({ name, key, portId });
+  }
+  return entries;
+}
+
+
+function captureGetGroupRemovalPorts(node) {
+  const entries = [];
+  const seen = new Set();
+  const names = node?.getRequestedNames?.() || [];
+  const outputs = node?.getRealOutputs?.() || [];
+  const count = Math.max(names.length, outputs.length);
+  for (let index = 0; index < count; index += 1) {
+    const output = outputs[index] || null;
+    let resolved = null;
+    try {
+      resolved = node.getResolvedPort?.(index) || null;
+    } catch {
+      resolved = null;
+    }
+    const name = normalizePortName(
+      resolved?.name
+      || output?._astralGetPortName
+      || output?.name
+      || names[index]
+      || "",
+    );
+    if (!name || name === "*") continue;
+    const key = portNameKey(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    entries.push({
+      name,
+      key,
+      setNodeId: resolved?.setNode ? resolved.setNode.id : (
+        output?._astralSetNodeId ?? null
+      ),
+      portId: resolved?.portId ?? output?._astralPortId ?? null,
+    });
+  }
+  return entries;
+}
+
+
+function getGroupPortNameKeys(node) {
+  const keys = new Set();
+  for (const name of node?.getRequestedNames?.() || []) {
+    const key = portNameKey(name);
+    if (key) keys.add(key);
+  }
+  for (const output of node?.getRealOutputs?.() || []) {
+    const key = portNameKey(output?._astralGetPortName || output?.name);
+    if (key && key !== "*") keys.add(key);
+  }
+  return keys;
+}
+
+
+function removeGetGroupPortByKey(node, key) {
+  if (!node || node.type !== GET_GROUP_NODE) return false;
+  const names = node.getRequestedNames?.() || [];
+  const index = names.findIndex((name) => portNameKey(name) === key);
+  if (index < 0 || typeof node.removePortName !== "function") return false;
+  node.removePortName(names[index]);
+  return true;
+}
+
+
+function cleanupDeletedSetGroupPorts(node, ports) {
+  const graph = node?.graph;
+  if (!graph || !ports?.length) return;
+  const remainingSetNameKeys = new Set(
+    activeSetPortEntries(graph)
+      .filter((entry) => entry.setNode !== node)
+      .map((entry) => portNameKey(entry.name))
+      .filter(Boolean),
+  );
+  const orphanPorts = new Map();
+  for (const port of ports) {
+    if (!port?.key || remainingSetNameKeys.has(port.key)) continue;
+    const existing = orphanPorts.get(port.key);
+    if (!existing || (!existing.source && port.source)) {
+      orphanPorts.set(port.key, port);
+    }
+  }
+  if (!orphanPorts.size) return;
+  for (const getNode of graphNodes(graph)) {
+    if (
+      getNode?.type !== GET_GROUP_NODE
+      || getNode._astralRemovingThroughRemoveNode
+    ) {
+      continue;
+    }
+    for (const [key, port] of orphanPorts) {
+      if (!getGroupPortNameKeys(getNode).has(key)) continue;
+      const targets = collectGetGroupTargetsByKey(getNode, key);
+      const removed = removeGetGroupPortByKey(getNode, key);
+      if (removed && targets.length && port?.source) {
+        connectRestoredWireTargets(graph, port.source, targets);
+      }
+    }
+  }
+}
+
+
+function findSetPortEntryForDeletedGetGroup(entry, graph) {
+  const entries = activeSetPortEntries(graph);
+  if (entry.portId) {
+    const byPortId = entries.filter((candidate) => (
+      candidate.portId === entry.portId
+      && (
+        entry.setNodeId == null
+        || String(candidate.setNode.id) === String(entry.setNodeId)
+      )
+    ));
+    if (byPortId.length === 1) return byPortId[0];
+    if (byPortId.length > 1) return null;
+  }
+  if (entry.setNodeId != null) {
+    const onNode = entries.filter((candidate) => (
+      String(candidate.setNode.id) === String(entry.setNodeId)
+      && portNameKey(candidate.name) === entry.key
+    ));
+    return onNode.length === 1 ? onNode[0] : null;
+  }
+  const byName = entries.filter(
+    (candidate) => portNameKey(candidate.name) === entry.key,
+  );
+  return byName.length === 1 ? byName[0] : null;
+}
+
+
+function cleanupDeletedGetGroupPorts(node, ports) {
+  const graph = node?.graph;
+  if (!graph || !ports?.length) return;
+  for (const entry of ports) {
+    if (!entry?.key || !entry.targets?.length) continue;
+    let source = entry.source;
+    if (!source) {
+      const target = findSetPortEntryForDeletedGetGroup(entry, graph);
+      if (target?.setNode && target.slot != null) {
+        source = captureSetGroupPortSource(target.setNode, target.slot);
+      }
+    }
+    if (source) {
+      connectRestoredWireTargets(graph, source, entry.targets);
+    }
+  }
+  const remainingGetNameKeys = new Set();
+  for (const other of graphNodes(graph)) {
+    if (
+      other === node
+      || other?.type !== GET_GROUP_NODE
+      || other._astralRemovingThroughRemoveNode
+    ) {
+      continue;
+    }
+    for (const key of getGroupPortNameKeys(other)) {
+      remainingGetNameKeys.add(key);
+    }
+  }
+  const handledPorts = new Set();
+  for (const entry of ports) {
+    if (!entry?.key || remainingGetNameKeys.has(entry.key)) continue;
+    const target = findSetPortEntryForDeletedGetGroup(entry, graph);
+    if (
+      !target
+      || !target.setNode
+      || target.setNode._astralRemovingThroughRemoveNode
+    ) {
+      continue;
+    }
+    const portKey = `${target.setNode.id}:${target.portId ?? `slot:${target.slot}`}`;
+    if (handledPorts.has(portKey)) continue;
+    handledPorts.add(portKey);
+    if (typeof target.setNode.removePortAtSlot === "function") {
+      target.setNode.removePortAtSlot(target.slot);
+    }
   }
 }
 
@@ -1770,6 +2271,11 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
 
 
   onRemoved() {
+    const graph = this.graph;
+    const snapshot = this._astralSetGetRemovalSnapshot;
+    const removedPorts = shouldRunSetGetDeletionCleanup(this)
+      ? (snapshot?.ports || captureSetGroupRemovalPorts(this))
+      : [];
     this.cancelPortPointerFallback();
     this.cancelPortReorder();
     if (this._astralSetInputSyncTimer != null) {
@@ -1777,7 +2283,9 @@ class AstralSetGroupNode extends LiteGraph.LGraphNode {
       this._astralSetInputSyncTimer = null;
     }
     this._astralPendingDisconnectedInputs?.clear();
-    const graph = this.graph;
+    if (removedPorts.length) {
+      cleanupDeletedSetGroupPorts(this, removedPorts);
+    }
     setTimeout(() => {
       refreshGetCombos(graph);
       refreshGraphGets(graph);
@@ -3038,8 +3546,15 @@ class AstralGetGroupNode extends LiteGraph.LGraphNode {
   }
 
   onRemoved() {
+    const snapshot = this._astralSetGetRemovalSnapshot;
+    const removedPorts = shouldRunSetGetDeletionCleanup(this)
+      ? (snapshot?.ports || captureGetGroupRemovalPorts(this))
+      : [];
     this.cancelPortPointerFallback();
     this.cancelPortReorder();
+    if (removedPorts.length) {
+      cleanupDeletedGetGroupPorts(this, removedPorts);
+    }
   }
 
   getOutputPos(slot) {
@@ -4168,11 +4683,13 @@ app.registerExtension({
   name: "AssetsAstral.SetGetGroups",
   beforeRegisterVueAppNodeDefs: applySetGetNodeMetadata,
   registerCustomNodes() {
+    installSetGetRemovalHook();
     LiteGraph.registerNodeType(SET_GROUP_NODE, AstralSetGroupNode);
     LiteGraph.registerNodeType(GET_GROUP_NODE, AstralGetGroupNode);
   },
   setup() {
     retryInstallConnectionMenuEntries();
+    installSetGetRemovalHook();
     scheduleSetGetNodeDrawGuard();
   },
 });
@@ -4199,6 +4716,7 @@ globalThis.__astralSetGetGroups = {
   isSetGetBraceStrokePoint,
   drawSetGetNodeOnly,
   installSetGetNodeDrawGuard,
+  installSetGetRemovalHook,
   typesCompatible,
   decorateConnectionMenuOptions,
   installConnectionMenuEntries,
